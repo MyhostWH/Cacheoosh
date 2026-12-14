@@ -22,9 +22,10 @@ final class Updater {
 			return $update; // Another plugin that also updates from github.com.
 		}
 		$r = self::latest();
-		if (!$r || version_compare($r['version'], (string) ($data['Version'] ?? MYCACHE_VERSION), '<=')) {
+		if (!$r) {
 			return false;
 		}
+		// Also at the same version: WordPress compares, lists it as up to date and shows the auto-update toggle.
 		return ['slug' => 'mycache', 'version' => $r['version'], 'url' => $r['url'], 'package' => $r['package']];
 	}
 
