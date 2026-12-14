@@ -1,0 +1,194 @@
+<?php
+declare(strict_types=1);
+
+namespace MyHost\MyCache\Cache;
+
+/**
+ * Response-side decision, run in the drop-in's output-buffer callback with WordPress loaded.
+ */
+final class Store {
+
+	/**
+	 * Tokens known not to be verified for logged-out visitors, so they cannot go stale in a
+	 * long-lived copy: WooCommerce cart fragments, Elementor Pro's frontend config (its form
+	 * submit handler checks no nonce). Extend with the mycache_safe_nonce_patterns filter.
+	 */
+	public const SAFE_NONCES = [
+		'~"fragments_nonce"\s*:\s*"[a-f0-9]{10}"~',
+		'~(ElementorProFrontendConfig\s*=\s*\{"ajaxurl":"[^"]*",)"nonce":"[a-f0-9]{10}"~',
+	];
+
+	/** Output-buffer callback registered by advanced-cache.php. */
+	public static function capture(string $html, int $phase): string {
+		$d = $GLOBALS['mycache_decision'] ?? null;
+		$cfg = $GLOBALS['mycache_cfg'] ?? null;
+		if (!$d instanceof Decision || !is_array($cfg)) {
+			return $html;
+		}
+		// Only a single, complete buffer is a whole document; early flushes mean partial output.
+		if (($phase & PHP_OUTPUT_HANDLER_START) === 0 || ($phase & PHP_OUTPUT_HANDLER_FINAL) === 0) {
+			return $html;
+		}
+		$reason = self::reason($html, $cfg);
+		if ('' === $reason) {
+			$reason = self::variantCap($d);
+		}
+		if ('' === $reason && self::purgedSince($d, (float) ($_SERVER['REQUEST_TIME_FLOAT'] ?? microtime(true)))) {
+			$reason = 'purged-during-render'; // This render read the content before an edit purged it.
+		}
+		if ('' === $reason) {
+			$stamp = "\n<!-- MyCache: stored " . gmdate('Y-m-d H:i:s') . ' UTC -->';
+			// A page carrying a WordPress token that may be checked lives only as long as the token stays
+			// valid: backdate it so the drop-in, .htaccess (via GC) and preload all see the short life.
+			$short = isset($cfg['ttl_short']) && $cfg['ttl_short'] < $cfg['ttl'] && self::hasUnknownNonce($html, (array) apply_filters('mycache_safe_nonce_patterns', self::SAFE_NONCES));
+			$mtime = $short ? time() - ((int) $cfg['ttl'] - (int) $cfg['ttl_short']) : 0;
+			if (!FileStore::storePage($d, $html . $stamp, $cfg['encodings'], $mtime)) {
+				$reason = 'write-failed';
+			} else {
+				self::index($d, $mtime);
+			}
+		}
+		if ($cfg['mobile'] && !headers_sent()) {
+			header('Vary: User-Agent', false); // Same variance as the cached copy, for shared caches.
+		}
+		if ($cfg['debug'] && !headers_sent()) {
+			header('X-MyCache-Cache: ' . ('' === $reason ? 'MISS-SAVED' : 'LIVE-' . $reason));
+		}
+		return $html;
+	}
+
+	/** True when a cookie name starts with one of $prefixes (compared the way PHP mangles "." and " "). WordPress-free. */
+	public static function hasCookie(array $cookies, array $prefixes): bool {
+		foreach (array_keys($cookies) as $name) {
+			foreach ($prefixes as $p) {
+				if ('' !== $p && str_starts_with((string) $name, strtr((string) $p, '. ', '__'))) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/** True when the page's folder, or the whole cache, was purged after $start. */
+	public static function purgedSince(Decision $d, float $start): bool {
+		clearstatcache();
+		foreach ([$d->dir . '.purged', FileStore::root() . '/.purged'] as $marker) {
+			$t = @filemtime($marker);
+			if (false !== $t && $t >= (int) floor($start)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Saved query variants (filters, sorts, allowlisted parameters) allowed per page: bots crawling combinations cannot fill the disk. */
+	public const MAX_QUERY_VARIANTS = 50;
+
+	/** 'query-cap' when this new query variant would exceed the per-page limit. Existing copies may always refresh. */
+	public static function variantCap(Decision $d): string {
+		if (!str_contains($d->file, '-q') || is_file($d->path())) {
+			return '';
+		}
+		$n = count(preg_grep('~^index.*-q[a-f0-9]+(-[^.]+)?\.html$~', scandir($d->dir) ?: []) ?: []); // Not glob: paths may hold [ or *.
+		return $n >= self::MAX_QUERY_VARIANTS ? 'query-cap' : '';
+	}
+
+	/** True when $get holds a parameter the drop-in ignores for the cache key (utm_*, fbclid, …). WordPress-free. */
+	public static function hasStrippedParams(array $get, array $strip): bool {
+		foreach (array_keys($get) as $key) {
+			if (Runtime::matches((string) $key, $strip)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** The page URL to index: validated host without a port (the drop-in strips it too), so preload never follows a visitor's port. */
+	public static function indexUrl(string $path): string {
+		$host = rtrim(strtolower((string) preg_replace('~:\d+$~', '', (string) ($_SERVER['HTTP_HOST'] ?? ''))), '.'); // Same order as Runtime::decide.
+		// The site's scheme, not is_ssl(): behind a TLS proxy is_ssl() is false and preload would skip every URL.
+		return (str_starts_with((string) get_option('home'), 'https://') ? 'https' : 'http') . '://' . $host . $path;
+	}
+
+	/** True when the HTML holds a WordPress nonce (10 hex chars) not on the safe list. WordPress-free. */
+	public static function hasUnknownNonce(string $html, array $safe = self::SAFE_NONCES): bool {
+		foreach ($safe as $re) {
+			$html = (string) preg_replace($re, '$1', $html);
+		}
+		return (bool) preg_match(
+			'~[\w-]*nonce[\w-]*["\']?\s*[:=]\s*["\'][a-f0-9]{10}["\']'
+			. '|name=["\'][\w-]*nonce[\w-]*["\'][^>]*value=["\'][a-f0-9]{10}'
+			. '|value=["\'][a-f0-9]{10}["\'][^>]*name=["\'][\w-]*nonce'
+			. '|nonce=[a-f0-9]{10}\b~i',
+			$html
+		);
+	}
+
+	/** Tag the stored page with the posts and terms it shows. Never breaks the response. */
+	private static function index(Decision $d, int $mtime = 0): void {
+		try {
+			[$posts, $terms] = Index::collected();
+			$path = (string) strtok((string) ($_SERVER['REQUEST_URI'] ?? '/'), '?');
+			$visit = !isset($_SERVER['HTTP_X_MYCACHE_REFRESH']); // Preload saves are not visits.
+			Index::record($d, self::indexUrl($path), $posts, $terms, $visit, $mtime);
+		} catch (\Throwable $e) {
+			// The page is stored; it just purges by the heuristic set only.
+		}
+	}
+
+	/** @return string '' to store, else the bypass reason. */
+	public static function reason(string $html, array $cfg): string {
+		if (200 !== http_response_code()) {
+			return 'status';
+		}
+		if (defined('DONOTCACHEPAGE') && DONOTCACHEPAGE) {
+			return 'donotcachepage';
+		}
+		if (function_exists('is_user_logged_in') && is_user_logged_in()) {
+			return 'logged-in';
+		}
+		if (did_action('wp')) {
+			if (is_admin() || is_search() || is_preview() || is_feed() || is_404() || is_customize_preview() || is_trackback() || is_robots()) {
+				return 'page-type';
+			}
+			if (is_singular() && post_password_required()) {
+				return 'password';
+			}
+			if (function_exists('is_cart') && (is_cart() || is_checkout() || is_account_page())) {
+				return 'woocommerce';
+			}
+		} else {
+			return 'no-query';
+		}
+		if (self::hasCookie($_COOKIE, (array) ($cfg['store_skip_cookies'] ?? []))) {
+			return 'shopper'; // May show this visitor's cart, notices or cart prices: serve cached pages to them, never save theirs.
+		}
+		foreach (headers_list() as $h) {
+			[$name, $value] = array_map('trim', explode(':', $h, 2) + [1 => '']);
+			$name = strtolower($name);
+			if ('content-type' === $name && !str_starts_with(strtolower($value), 'text/html')) {
+				return 'content-type';
+			}
+			if ('cache-control' === $name && preg_match('~no-store|no-cache|private~i', $value)) {
+				return 'cache-control';
+			}
+			if ('set-cookie' === $name) {
+				$cookie = strtok($value, '=');
+				if (!in_array($cookie, $cfg['harmless_cookies'], true)) {
+					return 'set-cookie:' . preg_replace('~[^A-Za-z0-9_\-]~', '', (string) $cookie);
+				}
+			}
+		}
+		if (strlen($html) < 255 || false === stripos($html, '</html>')) {
+			return 'not-html';
+		}
+		if (self::hasStrippedParams($_GET, (array) ($cfg['strip_query'] ?? []))) {
+			return 'tracking'; // Rendered with ?utm_… in $_GET, which themes may echo: never the shared copy.
+		}
+		$disk = get_option('mycache_disk_report');
+		if (is_array($disk) && !empty($disk['full'])) {
+			return 'disk-full'; // Over the file or size cap even after GC: store nothing until the next pass frees room.
+		}
+		return (string) apply_filters('mycache_store_bypass', '');
+	}
+}

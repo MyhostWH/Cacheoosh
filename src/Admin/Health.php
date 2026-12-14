@@ -1,0 +1,104 @@
+<?php
+declare(strict_types=1);
+
+namespace MyHost\MyCache\Admin;
+
+use MyHost\MyCache\Serve\Installer;
+use MyHost\MyCache\Settings;
+
+/** Site Health (Tools → Site Health) tests: is the cache actually working, and is the disk cap hit. */
+final class Health {
+
+	public static function register(): void {
+		add_filter('site_status_tests', static function (array $tests): array {
+			$tests['direct']['mycache_cache'] = ['label' => __('MyCache page cache', 'mycache'), 'test' => [self::class, 'cache']];
+			$tests['direct']['mycache_disk'] = ['label' => __('MyCache disk usage', 'mycache'), 'test' => [self::class, 'disk']];
+			$tests['direct']['mycache_cron'] = ['label' => __('MyCache hourly cleanup', 'mycache'), 'test' => [self::class, 'cron']];
+			return $tests;
+		});
+	}
+
+	/** @return array<string,mixed> */
+	public static function cache(): array {
+		$problem = '';
+		if (!Settings::get('enabled')) {
+			return self::result('mycache_cache', 'recommended', __('MyCache page cache is off', 'mycache'), __('Turn it on in MyCache to serve pages faster.', 'mycache'));
+		}
+		if (defined('LSCWP_V')) {
+			$problem = __('LiteSpeed Cache is active. Only one page cache may run; MyCache is not serving pages.', 'mycache');
+		} elseif (!Installer::isOurDropin()) {
+			$problem = __('wp-content/advanced-cache.php is missing or belongs to another plugin.', 'mycache');
+		} elseif (!defined('WP_CACHE') || !WP_CACHE) {
+			$problem = __('WP_CACHE is not enabled in wp-config.php.', 'mycache');
+		}
+		$blockers = self::blockers();
+		if ('' === $problem && $blockers) {
+			return self::result('mycache_cache', 'recommended', __('MyCache is on but a shop setting stops pages from being cached', 'mycache'), $blockers[0]);
+		}
+		return '' === $problem
+			? self::result('mycache_cache', 'good', __('MyCache page cache is working', 'mycache'), __('Pages are stored and served from the cache.', 'mycache'))
+			: self::result('mycache_cache', 'critical', __('MyCache page cache is on but not working', 'mycache'), $problem . ' ' . __('Turn the cache off and on again in MyCache to repair it.', 'mycache'));
+	}
+
+	/**
+	 * Settings of other plugins that stop every page from being stored (shown on the dashboard too).
+	 * @return list<string>
+	 */
+	public static function blockers(): array {
+		$out = \MyHost\MyCache\Integrations\Multilingual::warnings();
+		if (!$out && '' !== \MyHost\MyCache\Integrations\Multilingual::bypass('')) {
+			$out[] = __('Your currency switcher keeps the currency in a way MyCache cannot cache safely, so pages are not stored. See MyCache → WooCommerce.', 'mycache');
+		}
+		if (\MyHost\MyCache\Integrations\WooCommerce::geoBreaksCache()) {
+			$out[] = __('WooCommerce "Geolocate (with page caching support)" adds ?v= to every link, so pages are never cached. Use "Geolocate" or "Shop base address" instead.', 'mycache');
+		}
+		return $out;
+	}
+
+	/** Expiry on the .htaccess path and the disk cap both depend on the hourly cleanup running. @return array<string,mixed> */
+	public static function cron(): array {
+		if (!Settings::get('enabled')) {
+			return self::result('mycache_cron', 'good', __('MyCache hourly cleanup is not needed', 'mycache'), __('The page cache is off.', 'mycache'));
+		}
+		$next = wp_next_scheduled('mycache_gc');
+		if (false === $next) {
+			Installer::schedule();
+		}
+		$ran = get_option('mycache_gc_ran'); // Every pass, finished or not (Preload::gc).
+		return 'good' === self::cronStatus(false === $ran ? false : (int) $ran, $next, time())
+			? self::result('mycache_cron', 'good', __('MyCache hourly cleanup is running', 'mycache'), __('Expired pages are removed every hour.', 'mycache'))
+			: self::result('mycache_cron', 'critical', __('MyCache hourly cleanup is not running', 'mycache'), __('WordPress scheduled tasks (WP-Cron) are not running, so expired pages may still be served and the disk limit is not enforced. Ask your host to add a server cron job for wp-cron.php.', 'mycache'));
+	}
+
+	/** WordPress-free: 'critical' when the last cleanup ran over 3 h ago, or its event is missing or 2 h overdue. */
+	public static function cronStatus(int|false $lastRun, int|false $next, int $now): string {
+		if (false !== $lastRun && $lastRun < $now - 3 * 3600) {
+			return 'critical';
+		}
+		return false === $next || $next < $now - 2 * 3600 ? 'critical' : 'good';
+	}
+
+	/** @return array<string,mixed> */
+	public static function disk(): array {
+		$r = get_option('mycache_disk_report');
+		if (is_array($r) && !empty($r['full'])) {
+			return self::result('mycache_disk', 'critical', __('MyCache is over its disk limit', 'mycache'), __('New pages are not cached until the next cleanup. Raise the limits in MyCache → Cache, or purge the cache.', 'mycache'));
+		}
+		if (is_array($r) && ($r['churn'] ?? 0) >= 3) {
+			return self::result('mycache_disk', 'recommended', __('MyCache limits are too small for this site', 'mycache'), __('Older cached pages are removed every hour to stay under the limits. Raise the limits in MyCache → Cache if your hosting quota allows it.', 'mycache'));
+		}
+		return self::result('mycache_disk', 'good', __('MyCache disk usage is within its limits', 'mycache'), __('Old pages are removed automatically before the limits are reached.', 'mycache'));
+	}
+
+	/** @return array<string,mixed> */
+	private static function result(string $test, string $status, string $label, string $text): array {
+		return [
+			'label' => $label,
+			'status' => $status,
+			'badge' => ['label' => __('Performance'), 'color' => 'good' === $status ? 'blue' : 'red'],
+			'description' => '<p>' . esc_html($text) . '</p>',
+			'actions' => sprintf('<p><a href="%s">%s</a></p>', esc_url(admin_url('admin.php?page=' . Admin::SLUG)), esc_html__('Open MyCache', 'mycache')),
+			'test' => $test,
+		];
+	}
+}

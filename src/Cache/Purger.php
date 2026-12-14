@@ -1,0 +1,295 @@
+<?php
+declare(strict_types=1);
+
+namespace MyHost\MyCache\Cache;
+
+use MyHost\MyCache\Preload;
+
+/**
+ * Collects purge targets during a request and applies them once at shutdown,
+ * so a bulk edit of 500 posts is one batched purge.
+ */
+final class Purger {
+
+	/** @var array<string,true> */
+	private static array $urls = [];
+	/** @var array<int,true> Posts and terms whose tagged pages are purged via the Index. */
+	private static array $posts = [];
+	/** @var array<int,true> */
+	private static array $terms = [];
+	private static bool $all = false;
+	private static bool $hooked = false;
+	private static bool $delayRewarm = false;
+	public const REWARM_HOOK = 'mycache_rewarm';
+
+	public static function register(): void {
+		add_action('transition_post_status', [self::class, 'onStatus'], 10, 3);
+		add_action('save_post', [self::class, 'onSave'], 10, 2);
+		add_action('deleted_post', [self::class, 'onPostId']);
+		add_action('wp_trash_post', [self::class, 'onPostId']);
+		add_action('comment_post', [self::class, 'onComment'], 10, 2);
+		add_action('transition_comment_status', [self::class, 'onCommentStatus'], 10, 3);
+		add_action('edit_comment', [self::class, 'onComment']);
+		add_action('edited_term', [self::class, 'onTerm'], 10, 3);
+		add_action('delete_term', [self::class, 'onTerm'], 10, 3);
+		// WooCommerce: stock status flips change what visitors see.
+		add_action('woocommerce_product_set_stock_status', [self::class, 'onPostId']);
+		add_action('woocommerce_variation_set_stock_status', [self::class, 'onPostId']);
+
+		$all = [self::class, 'all'];
+		foreach (['switch_theme', 'customize_save_after', 'wp_update_nav_menu', 'update_option_sidebars_widgets', 'permalink_structure_changed', 'update_option_blogname', 'update_option_blogdescription', 'update_option_blog_public', 'update_option_show_on_front', 'update_option_page_on_front', 'update_option_page_for_posts', 'update_option_posts_per_page', 'update_option_woocommerce_currency', 'update_option_woocommerce_tax_display_shop', 'update_option_woocommerce_prices_include_tax', 'activated_plugin', 'deactivated_plugin', 'attachment_updated', 'elementor/core/files/clear_cache', 'mycache_purge_all'] as $hook) {
+			add_action($hook, $all);
+		}
+		// Widget text lives in widget_* options; sidebars_widgets only changes when widgets move.
+		add_action('updated_option', static fn($option) => str_starts_with((string) $option, 'widget_') && self::all());
+		add_action('profile_update', static fn($id) => self::url(get_author_posts_url((int) $id)));
+		add_action('upgrader_process_complete', [self::class, 'onUpgrade'], 10, 2);
+		// Updates outside the WordPress updater (FTP, git, host tools) still bump these versions.
+		foreach (['elementor_version', 'elementor_pro_version', 'woocommerce_version'] as $option) {
+			add_action('update_option_' . $option, [self::class, 'afterUpdate']);
+		}
+		add_action(self::REWARM_HOOK, static fn() => Preload::enqueue(Preload::defaultUrls(), true));
+	}
+
+	public static function onStatus(string $new, string $old, \WP_Post $post): void {
+		if ('publish' === $new || 'publish' === $old) {
+			self::post($post);
+		}
+	}
+
+	public static function onSave(int $id, \WP_Post $post): void {
+		if ('publish' === $post->post_status) {
+			self::post($post);
+		}
+	}
+
+	public static function onPostId(mixed $id): void {
+		$post = get_post(is_object($id) && method_exists($id, 'get_id') ? $id->get_id() : (int) $id);
+		if ($post && 'product_variation' === $post->post_type && $post->post_parent) {
+			$post = get_post($post->post_parent); // Variations have no page of their own.
+		}
+		if ($post) {
+			self::post($post);
+		}
+	}
+
+	/** A comment appearing or disappearing (moderation, trash, unapprove) changes the page. */
+	public static function onCommentStatus(mixed $new, mixed $old, mixed $comment): void {
+		if ($comment instanceof \WP_Comment && ('approved' === $new || 'approved' === $old)) {
+			self::onPostId((int) $comment->comment_post_ID);
+		}
+	}
+
+	/** New comments purge only when published: pending and spam are invisible, and anyone can post them. */
+	public static function onComment(mixed $commentId, mixed $approved = 1): void {
+		$comment = 1 === $approved || '1' === $approved ? get_comment((int) $commentId) : null;
+		if ($comment) {
+			self::onPostId((int) $comment->comment_post_ID);
+		}
+	}
+
+	public static function onTerm(int $termId, int $ttId, string $taxonomy): void {
+		if (is_taxonomy_viewable($taxonomy)) {
+			self::$terms[$termId] = true;
+			$link = get_term_link($termId, $taxonomy);
+			if (is_string($link)) {
+				self::url($link, 3);
+			}
+			self::url(home_url('/'));
+		}
+	}
+
+	public static function onUpgrade(mixed $upgrader, array $extra): void {
+		// Core, theme, our own or an integration plugin's update changes markup or assets site-wide:
+		// cached HTML must not keep pointing at the old builder CSS/JS after the files are replaced.
+		$type = $extra['type'] ?? '';
+		$plugins = array_map('dirname', (array) ($extra['plugins'] ?? (isset($extra['plugin']) ? [$extra['plugin']] : [])));
+		if ('theme' === $type || 'core' === $type || array_intersect($plugins, self::integrationPlugins())) {
+			self::afterUpdate();
+		}
+	}
+
+	/** Plugin folders whose update changes front-end markup or assets. */
+	public static function integrationPlugins(): array {
+		$own = dirname(plugin_basename(MYCACHE_FILE));
+		return (array) apply_filters('mycache_integration_plugins', [
+			$own, 'elementor', 'elementor-pro', 'pro-elements', 'woocommerce', 'polylang', 'polylang-pro', 'sitepress-multilingual-cms', 'woocommerce-multilingual',
+			'translatepress-multilingual', 'weglot', 'jet-engine', 'jet-smart-filters', 'jet-theme-core', 'jet-woo-builder', 'jet-popup', 'oxygen', 'bb-plugin', 'breakdance',
+			'brizy', 'brizy-pro', 'woo-multi-currency', 'woocommerce-currency-switcher', 'woocommerce-aelia-currencyswitcher', 'yith-multi-currency-switcher-for-woocommerce',
+		]);
+	}
+
+	/**
+	 * Purge everything after an update, and re-warm after a random 0–60 min delay instead of at once:
+	 * builders finish their own upgrade (Elementor rebuilds its CSS in the background) first, and a
+	 * fleet of sites updating together does not re-render at the same moment.
+	 */
+	public static function afterUpdate(): void {
+		self::$delayRewarm = true;
+		self::all();
+	}
+
+	public static function rewarmDelayed(): bool {
+		return self::$delayRewarm;
+	}
+
+	public static function post(\WP_Post $post): void {
+		if ('revision' === $post->post_type || wp_is_post_autosave($post) || 'auto-draft' === $post->post_status) {
+			return;
+		}
+		// Templates and global styles render on many pages. Checked before viewability: Site Editor types are not viewable.
+		if (in_array($post->post_type, self::globalTypes(), true)) {
+			self::all();
+			return;
+		}
+		if (!is_post_type_viewable($post->post_type)) {
+			return;
+		}
+		if (isset(self::$posts[$post->ID])) {
+			return; // Already queued (also stops translation loops).
+		}
+		self::$posts[$post->ID] = true;
+		foreach ((array) apply_filters('mycache_related_urls', [], $post) as $u) {
+			self::url((string) $u, 3); // E.g. each language's home page.
+		}
+		foreach ((array) apply_filters('mycache_related_posts', [], $post) as $related) {
+			$r = get_post((int) $related);
+			if ($r) {
+				self::post($r);
+			}
+		}
+		$link = get_permalink($post);
+		if (is_string($link)) {
+			self::url($link);
+		}
+		self::url(home_url('/'), 3);
+		$postsPage = (int) get_option('page_for_posts');
+		if ($postsPage) {
+			self::url((string) get_permalink($postsPage), 3);
+		}
+		foreach (get_object_taxonomies($post->post_type) as $tax) {
+			if (!is_taxonomy_viewable($tax)) {
+				continue;
+			}
+			foreach (wp_get_post_terms($post->ID, $tax, ['fields' => 'ids']) as $termId) {
+				$termLink = get_term_link((int) $termId, $tax);
+				if (is_string($termLink)) {
+					self::url($termLink, 3);
+				}
+			}
+		}
+		self::url(get_author_posts_url((int) $post->post_author));
+		$archive = get_post_type_archive_link($post->post_type);
+		if (is_string($archive)) {
+			self::url($archive, 3);
+		}
+		$t = strtotime($post->post_date);
+		if ('post' === $post->post_type && $t) {
+			self::url(get_day_link((int) gmdate('Y', $t), (int) gmdate('m', $t), (int) gmdate('d', $t)));
+			self::url(get_month_link((int) gmdate('Y', $t), (int) gmdate('m', $t)), 3);
+			self::url(get_year_link((int) gmdate('Y', $t)), 3);
+		}
+		if ('product' === $post->post_type && function_exists('wc_get_page_permalink')) {
+			self::url(wc_get_page_permalink('shop'), 3);
+		}
+		if ($post->post_parent) {
+			self::url((string) get_permalink($post->post_parent));
+		}
+	}
+
+	/** @return list<string> Post types whose change purges everything. */
+	public static function globalTypes(): array {
+		$types = [
+			'wp_template', 'wp_template_part', 'wp_global_styles', 'wp_navigation', 'wp_block', // Site Editor, synced patterns
+			'elementor_library', 'elementor_snippet', 'elementor_font', 'elementor_icons', 'elementor-hf',
+			'bricks_template', 'ct_template', 'fl-builder-template', 'breakdance_template', 'breakdance_header', 'breakdance_footer', 'breakdance_block',
+			'et_pb_layout', 'et_header_layout', 'et_footer_layout', 'et_body_layout', 'et_template', 'et_theme_options', 'brizy-layout', 'brizy-global-block',
+			'jet-theme-core', 'jet-popup', 'jet-engine', 'jet-smart-filters', 'jet-woo-builder',
+		];
+		return (array) apply_filters('mycache_purge_all_post_types', $types);
+	}
+
+	/** Queue a URL, plus its pagination pages 2..$pages. */
+	public static function url(string $url, int $pages = 1): void {
+		if ('' === $url) {
+			return;
+		}
+		self::$urls[$url] = true;
+		for ($i = 2; $i <= $pages; $i++) {
+			self::$urls[user_trailingslashit(trailingslashit($url) . 'page/' . $i, 'paged')] = true; // As the permalinks end, or purgeUrl() finds nothing.
+		}
+		self::hook();
+	}
+
+	public static function all(): void {
+		self::$all = true;
+		self::hook();
+	}
+
+	private static function hook(): void {
+		if (!self::$hooked) {
+			self::$hooked = true;
+			add_action('shutdown', [self::class, 'flush'], 0);
+		}
+	}
+
+	public static function flush(): void {
+		if (!\MyHost\MyCache\Settings::get('enabled')) {
+			self::reset();
+			return;
+		}
+		if (self::$all) {
+			FileStore::purgeAll();
+			update_option('mycache_last_purge', time(), false); // Shown on the dashboard.
+			if (self::$delayRewarm) {
+				wp_clear_scheduled_hook(self::REWARM_HOOK);
+				wp_schedule_single_event(time() + wp_rand(0, HOUR_IN_SECONDS), self::REWARM_HOOK);
+			} else {
+				Preload::enqueue(Preload::defaultUrls(), true);
+			}
+		} elseif (self::$urls || self::$posts || self::$terms) {
+			$urls = array_values(array_unique(array_merge(array_keys(self::$urls), Index::takeUrls(array_keys(self::$posts), array_keys(self::$terms)))));
+			// Re-warm what was cached plus the changed posts (new ones too), not guessed pages that may not exist.
+			$warm = array_flip(array_filter(array_map(static fn($id) => (string) get_permalink($id), array_keys(self::$posts))));
+			foreach ($urls as $u) {
+				if (self::purgeUrl($u) > 0) {
+					$warm[$u] = true;
+				}
+			}
+			Preload::enqueue(array_keys($warm));
+		}
+		self::reset();
+	}
+
+	/** @return list<string> URLs that flush() would purge now (heuristic set plus Index-tagged pages). */
+	public static function pending(): array {
+		if (!self::$posts && !self::$terms) {
+			return array_keys(self::$urls);
+		}
+		return array_values(array_unique(array_merge(array_keys(self::$urls), Index::peekUrls(array_keys(self::$posts), array_keys(self::$terms)))));
+	}
+
+	public static function pendingAll(): bool {
+		return self::$all;
+	}
+
+	public static function reset(): void {
+		self::$urls = self::$posts = self::$terms = [];
+		self::$all = self::$delayRewarm = false;
+	}
+
+	/** True for a URL on one of the site's hosts (home or siteurl), any case, with no explicit port. */
+	public static function isOwnUrl(string $url): bool {
+		$host = strtolower((string) parse_url($url, PHP_URL_HOST));
+		return '' !== $host && null === parse_url($url, PHP_URL_PORT) && in_array($host, \MyHost\MyCache\Plugin::runtimeConfig()['hosts'], true);
+	}
+
+	public static function purgeUrl(string $url): int {
+		$host = strtolower((string) parse_url($url, PHP_URL_HOST));
+		$path = PathNormalizer::normalize((string) parse_url($url, PHP_URL_PATH) ?: '/', str_ends_with((string) get_option('permalink_structure'), '/'));
+		if ('' === $host || null === $path) {
+			return 0;
+		}
+		return FileStore::purgeDir(FileStore::pages() . '/' . $host . $path);
+	}
+}

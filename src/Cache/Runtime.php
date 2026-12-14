@@ -1,0 +1,240 @@
+<?php
+/**
+ * Request-time cache logic shared by the drop-in (hit path) and the plugin (store path).
+ * WordPress-free: no DB, no WP functions. Fed by the generated config file.
+ */
+declare(strict_types=1);
+
+namespace MyHost\MyCache\Cache;
+
+final class Decision {
+	public function __construct(
+		public readonly string $reason, // '' means cacheable.
+		public readonly string $dir = '',
+		public readonly string $file = '',
+	) {}
+
+	public function path(): string {
+		return $this->dir . $this->file;
+	}
+}
+
+final class Runtime {
+
+	public const MOBILE_UA = 'Mobile|Android|Silk/|Kindle|BlackBerry|Opera Mini|Opera Mobi';
+
+	/** @param array<string,mixed> $cfg */
+	public function __construct(private readonly array $cfg) {}
+
+	/** @return array<string,mixed> */
+	/** If-None-Match: a list, weak (W/) tags or *. */
+	public static function etagMatches(string $inm, string $etag): bool {
+		foreach (explode(',', $inm) as $tag) {
+			$tag = trim($tag);
+			if ('*' === $tag || $etag === $tag || 'W/' . $etag === $tag) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	public static function defaults(): array {
+		return [
+			'hosts' => [],
+			'base' => '',
+			'trailing_slash' => true,
+			'https_only' => true,
+			'trust_proxy' => false,
+			'ttl' => 36000, // Lifetime of a page, in seconds.
+			'ttl_short' => 36000, // Pages holding a WordPress token that may be checked (Store backdates them).
+			'mobile' => false,
+			'debug' => true,
+			'refresh_key' => '', // Preload sends it to re-render a page that is still fresh.
+			'bypass_cookies' => ['wordpress_logged_in_', 'wp-postpass_', 'comment_author_', 'woocommerce_items_in_cart', 'woocommerce_cart_hash', 'wp_woocommerce_session_', 'woocommerce_recently_viewed', 'mycache_nocache'],
+			'bypass_paths' => [],
+			'strip_query' => ['utm_*', 'gclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid', 'dclid', 'yclid', 'ttclid', 'twclid', 'li_fat_id', 'mc_cid', 'mc_eid', '_ga', '_gl', 'ref', 'srsltid'],
+			'include_query' => [],
+			'variant_cookies' => [], // name => list of allowed values.
+			'store_skip_cookies' => [], // Served from the cache, but a page rendered for them is never saved (Store).
+		];
+	}
+
+	/** Preload's secret header: re-render and store even though the copy is still fresh. */
+	public function wantsRefresh(array $server): bool {
+		$key = (string) ($this->cfg['refresh_key'] ?? '');
+		return '' !== $key && hash_equals($key, (string) ($server['HTTP_X_MYCACHE_REFRESH'] ?? ''));
+	}
+
+	/**
+	 * @param array<string,mixed>  $server  $_SERVER
+	 * @param array<string,string> $cookies $_COOKIE
+	 */
+	public function decide(array $server, array $cookies): Decision {
+		$c = $this->cfg;
+
+		$method = $server['REQUEST_METHOD'] ?? '';
+		if ('GET' !== $method && 'HEAD' !== $method) {
+			return new Decision('method');
+		}
+
+		$host = rtrim(strtolower(preg_replace('~:\d+$~', '', (string) ($server['HTTP_HOST'] ?? ''))), '.');
+		if (!in_array($host, $c['hosts'], true)) {
+			return new Decision('host');
+		}
+
+		// One scheme per cache file: only the scheme the site's address uses (https_only = home is https).
+		if ($c['https_only'] !== $this->isHttps($server)) {
+			return new Decision('scheme');
+		}
+
+		$uri = (string) ($server['REQUEST_URI'] ?? '');
+		$path = PathNormalizer::normalize($uri, (bool) $c['trailing_slash']);
+		if (null === $path || str_contains($path, '.php') || $this->hasPrefix($path, array_merge(['/wp-admin/', '/wp-json/', '/wp-content/', '/wp-includes/', '/feed/'], $c['bypass_paths']))) {
+			return new Decision('path');
+		}
+
+		foreach (array_keys($cookies) as $name) {
+			// PHP turns "." and " " in cookie names into "_": compare the same way.
+			if ($this->hasPrefix((string) $name, array_map(static fn($p) => strtr((string) $p, '. ', '__'), $c['bypass_cookies']))) {
+				return new Decision('cookie');
+			}
+		}
+
+		$suffix = '';
+		$q = strpos($uri, '?');
+		$query = false === $q ? '' : substr($uri, $q + 1); // Split exactly like PathNormalizer, never via parse_url().
+		if ('' !== $query) {
+			parse_str($query, $params);
+			// Empty names and repeated keys vanish from $params and $_GET but stay in REQUEST_URI: fail closed.
+			if (count(array_filter(explode('&', $query), 'strlen')) !== count($params)) {
+				return new Decision('query');
+			}
+			$kept = [];
+			foreach ($params as $key => $value) {
+				$key = (string) $key;
+				if (self::matches((string) $key, $c['strip_query'])) {
+					continue;
+				}
+				if (!self::matches((string) $key, $c['include_query']) || !is_string($value)) {
+					return new Decision('query');
+				}
+				$kept[$key] = $value;
+			}
+			if ($kept) {
+				ksort($kept);
+				$suffix .= '-q' . substr(sha1(http_build_query($kept)), 0, 12);
+			}
+		}
+
+		if ($c['mobile'] && $this->isMobile($server)) {
+			$suffix .= '-mobile';
+		}
+
+		foreach ($c['variant_cookies'] as $name => $allowed) {
+			if (!isset($cookies[$name])) {
+				continue;
+			}
+			if (!in_array($cookies[$name], $allowed, true)) {
+				return new Decision('variant'); // Never counted, never stored.
+			}
+			$suffix .= '-' . $name . '-' . $cookies[$name];
+		}
+
+		return new Decision('', $c['base'] . '/' . $host . $path, 'index' . $suffix . '.html');
+	}
+
+	/** Serve a fresh cached file and exit, or return false on miss. */
+	public function serve(Decision $d, array $server): bool {
+		if ($this->wantsRefresh($server)) {
+			return false; // Render and store again, even though the copy is fresh.
+		}
+		$file = $d->path();
+		$mtime = @filemtime($file);
+		if (false === $mtime || $mtime + (int) $this->cfg['ttl'] < time()) {
+			return false;
+		}
+		[$send, $encoding] = self::encoded($file, $server);
+		$size = (int) filesize($send);
+		$etag = '"' . dechex(crc32($mtime . '-' . $size . $encoding)) . '"';
+
+		header('Content-Type: text/html; charset=UTF-8');
+		header('Cache-Control: no-cache');
+		header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $mtime) . ' GMT');
+		header('ETag: ' . $etag);
+		header('Vary: Accept-Encoding' . ($this->cfg['mobile'] ? ', User-Agent' : ''));
+		header('X-LiteSpeed-Cache-Control: no-cache');
+		if ($this->cfg['debug']) {
+			header('X-MyCache-Cache: HIT-FAST');
+		}
+
+		$inm = $server['HTTP_IF_NONE_MATCH'] ?? null;
+		$ims = $server['HTTP_IF_MODIFIED_SINCE'] ?? null;
+		if ((null !== $inm && self::etagMatches($inm, $etag)) || (null === $inm && null !== $ims && strtotime($ims) >= $mtime)) {
+			http_response_code(304);
+			return true;
+		}
+		if ('' !== $encoding) {
+			header('Content-Encoding: ' . $encoding);
+		}
+		header('Content-Length: ' . $size);
+		if ('HEAD' !== ($server['REQUEST_METHOD'] ?? '')) {
+			readfile($send);
+		}
+		return true;
+	}
+
+	/**
+	 * The stored .br/.gz sibling the browser accepts, so PHP hits skip compressing on the fly.
+	 * Not when PHP compresses output itself (zlib.output_compression): that would compress twice.
+	 * @return array{0:string,1:string} File to send and its Content-Encoding ('' = plain).
+	 */
+	public static function encoded(string $file, array $server): array {
+		$accept = strtolower((string) ($server['HTTP_ACCEPT_ENCODING'] ?? ''));
+		if ('' === $accept || filter_var(ini_get('zlib.output_compression'), FILTER_VALIDATE_BOOLEAN)) {
+			return [$file, ''];
+		}
+		foreach (['br' => '.br', 'gzip' => '.gz'] as $enc => $ext) {
+			if (preg_match('~(?:^|,)\s*' . $enc . '\s*(?:;\s*q\s*=\s*(?!0(?:\.0*)?\s*(?:,|$))[\d.]+\s*)?(?:,|$)~', $accept) && is_file($file . $ext)) {
+				return [$file . $ext, $enc];
+			}
+		}
+		return [$file, ''];
+	}
+
+	/** Same rule as wp_is_mobile(): the client hint decides when present, else the user agent. */
+	public function isMobile(array $server): bool {
+		if (isset($server['HTTP_SEC_CH_UA_MOBILE'])) {
+			return '?1' === $server['HTTP_SEC_CH_UA_MOBILE'];
+		}
+		return (bool) preg_match('~' . self::MOBILE_UA . '~', (string) ($server['HTTP_USER_AGENT'] ?? ''));
+	}
+
+	private function isHttps(array $server): bool {
+		$https = strtolower((string) ($server['HTTPS'] ?? ''));
+		if ('' !== $https && 'off' !== $https) {
+			return true;
+		}
+		return $this->cfg['trust_proxy'] && 'https' === strtolower((string) ($server['HTTP_X_FORWARDED_PROTO'] ?? ''));
+	}
+
+	/** @param list<string> $prefixes */
+	private function hasPrefix(string $value, array $prefixes): bool {
+		foreach ($prefixes as $p) {
+			if ('' !== $p && str_starts_with($value, $p)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** @param list<string> $patterns Exact names, or a prefix ending in "*". */
+	/** Exact name, or prefix when the pattern ends in "*". */
+	public static function matches(string $key, array $patterns): bool {
+		foreach ($patterns as $p) {
+			if ($p === $key || (str_ends_with($p, '*') && str_starts_with($key, substr($p, 0, -1)))) {
+				return true;
+			}
+		}
+		return false;
+	}
+}
