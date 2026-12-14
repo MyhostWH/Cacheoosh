@@ -1,0 +1,30 @@
+# Changelog
+
+All notable changes to MyCache. Versions follow [semantic versioning](https://semver.org/).
+
+## 0.2.1 - 2026-12-14
+
+- The Plugins page now shows "Enable auto-updates" for MyCache, so updates can install by themselves.
+
+## 0.2.0 - 2026-12-14
+
+First public release (experimental).
+
+- Updates come from GitHub releases and show in Dashboard → Updates.
+- "Experimental" notice on every MyCache screen and in the setup wizard.
+- TURBO works on LiteSpeed behind Cloudflare: the setup check no longer fails at random on compressed pages.
+- TURBO rules stop serving when the plugin folder is deleted (for example by FTP).
+- More changes clear the cache: widget text, reading settings, plugin activation, user profiles, image edits, WooCommerce currency and tax, date and post-type archives.
+- Security: the `mycache_capability` filter can no longer open settings, database or mode changes to other roles; settings import is bounded; Reset changes the preload key; a renamed login cookie still skips the cache.
+- Fixes: auto-draft cleanup keeps drafts younger than a week; "Purge all" never reports success without deleting; `wp-config.php` files starting with `declare(strict_types=1)` stay valid; weak ETags get a 304; CSS minifier keeps `/*` inside `url()`; delayed scripts keep `onload` and skip `nomodule` and `document.write`.
+- Preload can be switched off completely, so only visitors fill the cache.
+- WooCommerce settings appear only when WooCommerce is active.
+
+## 0.1.0 - 2026-12-13
+
+- Page cache with three modes: TURBO (web server rules), FAST (PHP drop-in) and OFF.
+- Logged-in users, cart, checkout, account pages, searches and previews are never cached.
+- Automatic purge on content changes, preload, cache size limits and cleanup.
+- Optional optimisations, all off by default: lazy images, image sizes, LCP preload, YouTube facade, delayed JavaScript, CSS and JS minify, local Google Fonts, speculative loading.
+- WooCommerce, Elementor, Polylang and WPML support.
+- Database cleanup, setup wizard, deactivation dialog, Hebrew translation.
