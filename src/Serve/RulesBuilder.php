@@ -45,7 +45,7 @@ final class RulesBuilder {
 					$out[] = 'RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$';
 					$out[] = 'RewriteCond %{QUERY_STRING} ^$';
 					$out[] = 'RewriteCond %{HTTP:X-MyCache-Refresh} ^$'; // Preload refresh: PHP checks the key and re-renders.
-					$out[] = 'RewriteCond %{HTTP_HOST} ^' . preg_quote($host, '~') . '$ [NC]';
+					$out[] = 'RewriteCond %{HTTP_HOST} ^' . preg_quote($host, '~') . '\.?(:\d+)?$ [NC]'; // Port and trailing dot allowed, like Runtime::decide.
 					$out[] = $cfg['https_only'] ? 'RewriteCond %{HTTPS} on' : 'RewriteCond %{HTTPS} !on';
 					$out[] = 'RewriteCond %{HTTP_COOKIE} !(' . $cookieRe . ') [NC]';
 					$out[] = $cfg['trailing_slash'] ? 'RewriteCond %{REQUEST_URI} /$' : 'RewriteCond %{REQUEST_URI} !/$';
@@ -106,9 +106,10 @@ final class RulesBuilder {
 			'<IfModule mod_rewrite.c>',
 			'RewriteEngine On',
 			'RewriteRule ^(config|logs)/ - [F,L]',
+			'RewriteRule \.h$ - [F,L]', // Saved-headers sidecars (index.html.h) are for PHP only.
 			'</IfModule>',
 			'<IfModule mod_authz_core.c>',
-			'<FilesMatch "\.(php|log|json)$">',
+			'<FilesMatch "\.(php|log|json|h)$">',
 			'Require all denied',
 			'</FilesMatch>',
 			'</IfModule>',
@@ -123,7 +124,7 @@ final class RulesBuilder {
 		}
 		$out[] = '</IfModule>';
 		$out[] = '<FilesMatch "\.html(\.gz|\.br)?$">';
-		$out[] = 'ForceType text/html';
+		$out[] = 'ForceType "text/html; charset=UTF-8"'; // Same Content-Type as Runtime (HIT-FAST); AddCharset loses to ForceType.
 		$out[] = '<IfModule mod_headers.c>';
 		$out[] = 'Header set Cache-Control "no-cache"';
 		$out[] = 'Header set X-MyCache-Cache "HIT-TURBO"';

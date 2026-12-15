@@ -174,7 +174,7 @@ final class Plugin {
 			'strip_query' => $s['strip_query'],
 			'encodings' => $encodings,
 			'harmless_cookies' => self::harmlessCookies(),
-			'rules_version' => 2, // Bump when RulesBuilder output changes: the config hash then rewrites rules on existing sites.
+			'rules_version' => 3, // Bump when RulesBuilder output changes: the config hash then rewrites rules on existing sites.
 		]);
 	}
 
