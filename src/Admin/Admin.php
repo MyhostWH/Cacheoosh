@@ -102,7 +102,7 @@ final class Admin {
 	}
 
 	public static function render(): void {
-		$page = sanitize_key((string) ($_GET['page'] ?? self::SLUG));
+		$page = sanitize_key((string) ($_GET['page'] ?? self::SLUG)); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- only picks the admin screen, changes nothing.
 		$tabs = self::tabs();
 		$page = isset($tabs[$page]) ? $page : self::SLUG;
 		$st = Rest::status();
@@ -121,14 +121,14 @@ final class Admin {
 		?>
 			<?php echo self::sprite(); // phpcs:ignore WordPress.Security.EscapeOutput -- our own static SVG file. ?>
 			<header class="mc-top mc-in">
-				<h1 class="mc-logo" dir="ltr"><?php echo self::icon('bolt'); ?><span>My<em>Cache</em></span><small>v<?php echo esc_html(MYCACHE_VERSION); ?></small></h1>
+				<h1 class="mc-logo" dir="ltr"><?php self::printIcon('bolt'); ?><span>My<em>Cache</em></span><small>v<?php echo esc_html(MYCACHE_VERSION); ?></small></h1>
 				<div class="mc-acts">
-					<label class="mc-find"><?php echo self::icon('search'); ?><input id="mc-find" type="search" autocomplete="off" placeholder="<?php esc_attr_e('Find a setting…', 'mycache'); ?>" aria-label="<?php esc_attr_e('Find a setting', 'mycache'); ?>"><kbd>/</kbd></label>
+					<label class="mc-find"><?php self::printIcon('search'); ?><input id="mc-find" type="search" autocomplete="off" placeholder="<?php esc_attr_e('Find a setting…', 'mycache'); ?>" aria-label="<?php esc_attr_e('Find a setting', 'mycache'); ?>"><kbd>/</kbd></label>
 					<?php if ($st['enabled']) : ?>
 						<?php if ($s['preload']) : ?>
-							<button class="mc-btn mc-btn-ghost" data-mc="preload"><?php echo self::icon('pre'); ?><?php esc_html_e('Preload', 'mycache'); ?></button>
+							<button class="mc-btn mc-btn-ghost" data-mc="preload"><?php self::printIcon('pre'); ?><?php esc_html_e('Preload', 'mycache'); ?></button>
 						<?php endif; ?>
-						<button class="mc-btn" data-mc="purge"><?php echo self::icon('sun'); ?><span><?php esc_html_e('Purge all', 'mycache'); ?></span></button>
+						<button class="mc-btn" data-mc="purge"><?php self::printIcon('sun'); ?><span><?php esc_html_e('Purge all', 'mycache'); ?></span></button>
 					<?php endif; ?>
 				</div>
 			</header>
@@ -137,7 +137,7 @@ final class Admin {
 			<nav class="mc-nav mc-in" style="--d:1" aria-label="<?php esc_attr_e('MyCache sections', 'mycache'); ?>">
 				<?php foreach ($tabs as $slug => [$label, $icon]) : ?>
 					<a href="<?php echo esc_url(admin_url('admin.php?page=' . $slug)); ?>" data-tab="<?php echo esc_attr($slug); ?>" class="<?php echo $slug === $page ? 'is-active' : ''; ?>" <?php echo $slug === $page ? 'aria-current="page"' : ''; ?>>
-						<?php echo self::icon($icon); ?><?php echo esc_html($label); ?>
+						<?php self::printIcon($icon); ?><?php echo esc_html($label); ?>
 					</a>
 				<?php endforeach; ?>
 			</nav>
@@ -196,13 +196,13 @@ final class Admin {
 					<?php if ($st['enabled']) : ?>
 						<button class="mc-btn mc-btn-ghost mc-btn-sm" data-mc="disable"><?php esc_html_e('Turn off', 'mycache'); ?></button>
 					<?php else : ?>
-						<button class="mc-btn mc-btn-x mc-btn-lg" data-mc="enable"><?php echo self::icon('bolt'); ?><?php esc_html_e('Turn on page cache', 'mycache'); ?></button>
+						<button class="mc-btn mc-btn-x mc-btn-lg" data-mc="enable"><?php self::printIcon('bolt'); ?><?php esc_html_e('Turn on page cache', 'mycache'); ?></button>
 					<?php endif; ?>
 				</div>
 			</div>
 			<div class="mc-word" data-mc-word role="img" aria-label="<?php echo esc_attr($mode); ?>">
 				<svg class="mc-lines" viewBox="0 0 130 80" preserveAspectRatio="none" aria-hidden="true"><path d="M0 16H125"/><path d="M30 40H125"/><path d="M60 64H125"/></svg>
-				<?php foreach (str_split($mode) as $i => $letter) : ?><span style="--l:<?php echo (int) $i; ?>"><?php echo esc_html($letter); ?></span><?php endforeach; ?><span class="mc-stop" style="--l:<?php echo strlen($mode); ?>">.</span>
+				<?php foreach (str_split($mode) as $i => $letter) : ?><span style="--l:<?php echo (int) $i; ?>"><?php echo esc_html($letter); ?></span><?php endforeach; ?><span class="mc-stop" style="--l:<?php echo (int) strlen($mode); ?>">.</span>
 			</div>
 		</section>
 
@@ -229,7 +229,7 @@ final class Admin {
 
 		<div class="mc-check mc-in" style="--d:8">
 			<div class="mc-sec-head">
-				<h2><?php echo self::icon('search'); ?><?php esc_html_e('Check a page', 'mycache'); ?></h2>
+				<h2><?php self::printIcon('search'); ?><?php esc_html_e('Check a page', 'mycache'); ?></h2>
 				<p><?php esc_html_e('Fetch any URL of this site and see whether it was served from the cache.', 'mycache'); ?></p>
 			</div>
 			<div>
@@ -273,11 +273,11 @@ final class Admin {
 					<p><?php esc_html_e('Click one to turn it on. The cache is cleared so every page uses it. You can turn it off again on the Optimize tab.', 'mycache'); ?></p>
 					<div class="mc-chips">
 						<?php foreach ($off as $k) : ?>
-							<button type="button" class="mc-boost" data-mc-boost="<?php echo esc_attr($k); ?>"><?php echo self::icon($names[$k][1]); ?><?php echo esc_html($names[$k][0]); ?></button>
+							<button type="button" class="mc-boost" data-mc-boost="<?php echo esc_attr($k); ?>"><?php self::printIcon($names[$k][1]); ?><?php echo esc_html($names[$k][0]); ?></button>
 						<?php endforeach; ?>
 					</div>
 				</div>
-				<button type="button" class="mc-btn mc-btn-x" data-mc-boost-all><?php echo self::icon('bolt'); ?><?php esc_html_e('Turn on all', 'mycache'); ?></button>
+				<button type="button" class="mc-btn mc-btn-x" data-mc-boost-all><?php self::printIcon('bolt'); ?><?php esc_html_e('Turn on all', 'mycache'); ?></button>
 			</div>
 		</div>
 		<?php
@@ -636,6 +636,10 @@ final class Admin {
 		return $items;
 	}
 
+	public static function printIcon(string $name, string $class = 'i'): void {
+		echo self::icon($name, $class); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in icon().
+	}
+
 	/** Inline reference to a symbol in assets/admin/icons.svg (printed once per page by render()). */
 	public static function icon(string $name, string $class = 'i'): string {
 		return '<svg class="' . esc_attr($class) . '" aria-hidden="true"><use href="#i-' . sanitize_key($name) . '"/></svg>';
@@ -702,7 +706,7 @@ final class Admin {
 
 	public static function number(string $name, int $value, string $label, string $help, int $min, int $max, int $step = 1, string $icon = ''): void {
 		self::rowStart($name, $icon, $label, $help, '');
-		printf('<input id="mc-%1$s" class="mc-num" type="number" name="%1$s" min="%2$d" max="%3$d" step="%4$d" value="%5$d"></div>', esc_attr($name), $min, $max, $step, $value);
+		printf('<input id="mc-%1$s" class="mc-num" type="number" name="%1$s" min="%2$d" max="%3$d" step="%4$d" value="%5$d"></div>', esc_attr($name), (int) $min, (int) $max, (int) $step, (int) $value);
 	}
 
 	/** A list setting: one value per line. JS turns the textarea into removable chips. */
@@ -719,7 +723,7 @@ final class Admin {
 	public static function sectionStart(string $title, string $icon, string $sub = '', int $delay = 0): void {
 		printf(
 			'<section class="mc-sec mc-in" style="--d:%1$d"><div class="mc-sec-head"><h2>%2$s%3$s</h2>%4$s</div><div class="mc-sec-body">',
-			$delay,
+			(int) $delay,
 			self::icon($icon), // phpcs:ignore WordPress.Security.EscapeOutput -- escaped in icon().
 			esc_html($title),
 			'' !== $sub ? '<p>' . esc_html($sub) . '</p>' : ''
@@ -777,7 +781,7 @@ final class Admin {
 					</div>
 					<div class="mc-wact">
 						<button type="button" class="mc-btn mc-btn-ghost" data-wz-back><?php esc_html_e('Back', 'mycache'); ?></button>
-						<button type="button" class="mc-btn mc-btn-x" data-wz-go><?php echo self::icon('bolt'); ?><?php esc_html_e('Turn on page cache', 'mycache'); ?></button>
+						<button type="button" class="mc-btn mc-btn-x" data-wz-go><?php self::printIcon('bolt'); ?><?php esc_html_e('Turn on page cache', 'mycache'); ?></button>
 					</div>
 				</div>
 				<div class="mc-wz" data-wz="2" hidden>
@@ -848,7 +852,7 @@ final class Admin {
 		$bar->add_node(['id' => 'mycache', 'title' => '<span class="ab-icon dashicons dashicons-performance" style="margin-top:2px"></span>MyCache', 'href' => admin_url('admin.php?page=' . self::SLUG)]);
 		$bar->add_node(['parent' => 'mycache', 'id' => 'mycache-purge-all', 'title' => __('Purge all', 'mycache'), 'href' => $link()]);
 		if (!is_admin()) {
-			$bar->add_node(['parent' => 'mycache', 'id' => 'mycache-purge-page', 'title' => __('Purge this page', 'mycache'), 'href' => $link(set_url_scheme('//' . wp_parse_url(home_url(), PHP_URL_HOST) . strtok((string) ($_SERVER['REQUEST_URI'] ?? '/'), '?')))]);
+			$bar->add_node(['parent' => 'mycache', 'id' => 'mycache-purge-page', 'title' => __('Purge this page', 'mycache'), 'href' => $link(set_url_scheme('//' . wp_parse_url(home_url(), PHP_URL_HOST) . strtok(esc_url_raw(wp_unslash((string) ($_SERVER['REQUEST_URI'] ?? '/'))), '?')))]);
 		}
 		$bar->add_node(['parent' => 'mycache', 'id' => 'mycache-settings', 'title' => __('Settings', 'mycache'), 'href' => admin_url('admin.php?page=' . self::SLUG . '-cache')]);
 	}

@@ -11,7 +11,7 @@ use MyHost\MyCache\Serve\Installer;
 final class Plugin {
 
 	public static function boot(): void {
-		add_action('init', static fn() => load_plugin_textdomain('mycache', false, dirname(plugin_basename(MYCACHE_FILE)) . '/languages'));
+		add_action('init', static fn() => load_plugin_textdomain('mycache', false, dirname(plugin_basename(MYCACHE_FILE)) . '/languages')); // phpcs:ignore PluginCheck.CodeAnalysis.DiscouragedFunctions.load_plugin_textdomainFound -- translations ship inside the plugin.
 		Updater::register(); // Before the multisite stop: an unsupported site can still get the fix.
 		if (is_multisite()) {
 			// Not supported: the drop-in, wp-config.php, .htaccess and cache folder are shared by every site.

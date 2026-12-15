@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace MyHost\MyCache\Cache;
 
+// phpcs:disable WordPress.WP.AlternativeFunctions -- Cache files need plain PHP file calls: atomic rename, mtime via touch, return values; WP_Filesystem may be FTP and is not loaded for visitors.
+
 final class Decision {
 	public function __construct(
 		public readonly string $reason, // '' means cacheable.

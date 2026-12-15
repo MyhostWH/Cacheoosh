@@ -128,12 +128,12 @@ final class WooCommerce {
 				return $geo;
 			}
 		}
-		if (!$_GET) {
+		if (!$_GET) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- reads the query only to decide caching; changes nothing.
 			return '';
 		}
 		// Only the parameters the Woo switches added: a site's own include_query keys stay its business.
 		$s = \MyHost\MyCache\Settings::all();
-		$q = array_filter(wp_unslash($_GET), static fn($k) => (('orderby' === $k) && ($s['woo_sorting'] || $s['woo_filters']))
+		$q = array_filter(wp_unslash($_GET), static fn($k) => (('orderby' === $k) && ($s['woo_sorting'] || $s['woo_filters'])) // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- reads the query only to decide caching; changes nothing.
 			|| ($s['woo_filters'] && \MyHost\MyCache\Cache\Runtime::matches((string) $k, self::FILTER_PARAMS)), ARRAY_FILTER_USE_KEY);
 		global $wp_query;
 		$listing = function_exists('is_shop') && (is_shop() || is_product_taxonomy());
@@ -174,7 +174,7 @@ final class WooCommerce {
 				return 'filter-invalid';
 			}
 		}
-		$sorts = array_keys((array) apply_filters('woocommerce_catalog_orderby', ['menu_order' => '', 'popularity' => '', 'rating' => '', 'date' => '', 'price' => '', 'price-desc' => '']));
+		$sorts = array_keys((array) apply_filters('woocommerce_catalog_orderby', ['menu_order' => '', 'popularity' => '', 'rating' => '', 'date' => '', 'price' => '', 'price-desc' => ''])); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- another plugin's hook.
 		if (null !== $sort && !in_array($sort, $sorts, true)) {
 			return 'filter-invalid';
 		}

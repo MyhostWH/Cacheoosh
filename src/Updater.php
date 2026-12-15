@@ -45,14 +45,14 @@ final class Updater {
 			return $file;
 		}
 		if (!self::verify((string) file_get_contents($file), $sig)) {
-			@unlink($file);
+			wp_delete_file($file);
 			return new \WP_Error('mycache_bad_signature', __('The MyCache update file does not match its signature, so it was not installed.', 'mycache'));
 		}
 		// The signature covers the zip, not the release number: an old signed zip republished under a
 		// higher number would downgrade sites. The version inside the zip must be the release's.
 		preg_match('~/download/v?(\d+\.\d+\.\d+)/mycache\.zip$~', $package, $m);
 		if (!$m || self::zipVersion($file) !== $m[1]) {
-			@unlink($file);
+			wp_delete_file($file);
 			return new \WP_Error('mycache_wrong_version', __('The MyCache update file is not the version it claims to be, so it was not installed.', 'mycache'));
 		}
 		return $file;

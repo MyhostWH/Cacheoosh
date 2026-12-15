@@ -33,7 +33,7 @@ final class Store {
 		if ('' === $reason) {
 			$reason = self::variantCap($d);
 		}
-		if ('' === $reason && self::purgedSince($d, (float) ($_SERVER['REQUEST_TIME_FLOAT'] ?? microtime(true)))) {
+		if ('' === $reason && self::purgedSince($d, (float) ($_SERVER['REQUEST_TIME_FLOAT'] ?? microtime(true)))) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- a number set by PHP.
 			$reason = 'purged-during-render'; // This render read the content before an edit purged it.
 		}
 		if ('' === $reason) {
@@ -105,7 +105,7 @@ final class Store {
 
 	/** The page URL to index: validated host without a port (the drop-in strips it too), so preload never follows a visitor's port. */
 	public static function indexUrl(string $path): string {
-		$host = rtrim(strtolower((string) preg_replace('~:\d+$~', '', (string) ($_SERVER['HTTP_HOST'] ?? ''))), '.'); // Same order as Runtime::decide.
+		$host = rtrim(strtolower((string) preg_replace('~:\d+$~', '', (string) wp_unslash($_SERVER['HTTP_HOST'] ?? ''))), '.'); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Same order as Runtime::decide; only compared.
 		// The site's scheme, not is_ssl(): behind a TLS proxy is_ssl() is false and preload would skip every URL.
 		return (str_starts_with((string) get_option('home'), 'https://') ? 'https' : 'http') . '://' . $host . $path;
 	}
@@ -128,7 +128,7 @@ final class Store {
 	private static function index(Decision $d, int $mtime = 0): void {
 		try {
 			[$posts, $terms] = Index::collected();
-			$path = (string) strtok((string) ($_SERVER['REQUEST_URI'] ?? '/'), '?');
+			$path = (string) strtok((string) wp_unslash($_SERVER['REQUEST_URI'] ?? '/'), '?'); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- raw path, only normalized and compared, never printed; must match the drop-in byte for byte.
 			$visit = !isset($_SERVER['HTTP_X_MYCACHE_REFRESH']); // Preload saves are not visits.
 			Index::record($d, self::indexUrl($path), $posts, $terms, $visit, $mtime);
 		} catch (\Throwable $e) {
@@ -182,7 +182,7 @@ final class Store {
 		if (strlen($html) < 255 || false === stripos($html, '</html>')) {
 			return 'not-html';
 		}
-		if (self::hasStrippedParams($_GET, (array) ($cfg['strip_query'] ?? []))) {
+		if (self::hasStrippedParams($_GET, (array) ($cfg['strip_query'] ?? []))) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- reads the query only to decide caching; changes nothing.
 			return 'tracking'; // Rendered with ?utm_… in $_GET, which themes may echo: never the shared copy.
 		}
 		$disk = get_option('mycache_disk_report');

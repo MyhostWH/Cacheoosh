@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace MyHost\MyCache\Optimize;
 
+// phpcs:disable WordPress.WP.AlternativeFunctions -- Cache files need plain PHP file calls: atomic rename, mtime via touch, return values; WP_Filesystem may be FTP and is not loaded for visitors.
+
 use MyHost\MyCache\Cache\FileStore;
 
 final class AssetStore {

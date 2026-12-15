@@ -95,7 +95,7 @@ final class Health {
 		return [
 			'label' => $label,
 			'status' => $status,
-			'badge' => ['label' => __('Performance'), 'color' => 'good' === $status ? 'blue' : 'red'],
+			'badge' => ['label' => __('Performance'), 'color' => 'good' === $status ? 'blue' : 'red'], // phpcs:ignore WordPress.WP.I18n.MissingArgDomain -- WordPress's own label and translation.
 			'description' => '<p>' . esc_html($text) . '</p>',
 			'actions' => sprintf('<p><a href="%s">%s</a></p>', esc_url(admin_url('admin.php?page=' . Admin::SLUG)), esc_html__('Open MyCache', 'mycache')),
 			'test' => $test,

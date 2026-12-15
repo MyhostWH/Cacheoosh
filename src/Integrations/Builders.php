@@ -39,6 +39,6 @@ final class Builders {
 		if ('' !== $reason) {
 			return $reason;
 		}
-		return str_contains((string) ($_SERVER['REQUEST_URI'] ?? ''), '/jsf/') ? 'filter-url' : '';
+		return str_contains(esc_url_raw(wp_unslash((string) ($_SERVER['REQUEST_URI'] ?? ''))), '/jsf/') ? 'filter-url' : '';
 	}
 }

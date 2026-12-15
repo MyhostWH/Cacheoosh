@@ -280,13 +280,13 @@ final class Purger {
 
 	/** True for a URL on one of the site's hosts (home or siteurl), any case, with no explicit port. */
 	public static function isOwnUrl(string $url): bool {
-		$host = strtolower((string) parse_url($url, PHP_URL_HOST));
-		return '' !== $host && null === parse_url($url, PHP_URL_PORT) && in_array($host, \MyHost\MyCache\Plugin::runtimeConfig()['hosts'], true);
+		$host = strtolower((string) wp_parse_url($url, PHP_URL_HOST));
+		return '' !== $host && null === wp_parse_url($url, PHP_URL_PORT) && in_array($host, \MyHost\MyCache\Plugin::runtimeConfig()['hosts'], true);
 	}
 
 	public static function purgeUrl(string $url): int {
-		$host = strtolower((string) parse_url($url, PHP_URL_HOST));
-		$path = PathNormalizer::normalize((string) parse_url($url, PHP_URL_PATH) ?: '/', str_ends_with((string) get_option('permalink_structure'), '/'));
+		$host = strtolower((string) wp_parse_url($url, PHP_URL_HOST));
+		$path = PathNormalizer::normalize((string) wp_parse_url($url, PHP_URL_PATH) ?: '/', str_ends_with((string) get_option('permalink_structure'), '/'));
 		if ('' === $host || null === $path) {
 			return 0;
 		}

@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace MyHost\MyCache\Optimize;
 
+// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL, PluginCheck.Security.DirectDB -- Own tables and core tables in bulk; table names come from $wpdb->prefix, every value goes through prepare() or (int).
+
 /**
  * Database cleanup through core APIs only (no raw DELETE), in small time-boxed batches.
  */

@@ -176,7 +176,7 @@ final class Rest {
 		return [
 			'enabled' => (bool) Settings::get('enabled'),
 			'serve_path' => (string) get_option('mycache_serve_path', ''),
-			'server' => (string) ($_SERVER['SERVER_SOFTWARE'] ?? ''),
+			'server' => sanitize_text_field(wp_unslash((string) ($_SERVER['SERVER_SOFTWARE'] ?? ''))),
 			'php' => PHP_VERSION,
 			'fs_direct' => 'direct' === get_filesystem_method([], WP_CONTENT_DIR),
 			'content_writable' => wp_is_writable(WP_CONTENT_DIR),

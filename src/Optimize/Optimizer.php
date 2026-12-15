@@ -132,18 +132,19 @@ final class Optimizer {
 		if (defined('MYCACHE_DISABLE') && MYCACHE_DISABLE) {
 			return true;
 		}
-		if (isset($_GET['mycache_disable']) && current_user_can('manage_options')) {
+		if (isset($_GET['mycache_disable']) && current_user_can('manage_options')) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- reads the query only to decide caching; changes nothing.
 			return true; // Safe mode: compare the page without optimisations.
 		}
 		foreach (self::BUILDER_PARAMS as $param) {
-			if (isset($_GET[$param])) {
+			if (isset($_GET[$param])) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- reads the query only to decide caching; changes nothing.
 				return true;
 			}
 		}
 		if (function_exists('is_cart') && (is_cart() || is_checkout() || is_account_page())) {
 			return true;
 		}
-		$path = PathNormalizer::normalize((string) ($_SERVER['REQUEST_URI'] ?? '/'), true) ?? PathNormalizer::normalize((string) ($_SERVER['REQUEST_URI'] ?? '/'), false) ?? '';
+		$uri = (string) wp_unslash($_SERVER['REQUEST_URI'] ?? '/'); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- raw path, only normalized and compared, never printed; must match the drop-in byte for byte.
+		$path = PathNormalizer::normalize($uri, true) ?? PathNormalizer::normalize($uri, false) ?? '';
 		foreach (Settings::get('opt_exclude_paths') as $prefix) {
 			if (str_starts_with($path, $prefix)) {
 				return true;

@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace MyHost\MyCache\Cache;
 
+// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL, PluginCheck.Security.DirectDB -- Own tables and core tables in bulk; table names come from $wpdb->prefix, every value goes through prepare() or (int).
+
 /**
  * Which cached pages show which posts and terms, so an edit purges every page that shows it
  * (loops, related products, builder widgets), not just the guessed URL set.

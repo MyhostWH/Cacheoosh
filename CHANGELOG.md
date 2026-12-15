@@ -2,6 +2,11 @@
 
 All notable changes to MyCache. Versions follow [semantic versioning](https://semver.org/).
 
+## 0.2.11 - 2026-12-15
+
+- Code cleanup to WordPress coding standards; readme.txt added.
+- Pages whose address contains an apostrophe are now served from the fast path.
+
 ## 0.2.10 - 2026-12-15
 
 - Update check test release. No code changes.

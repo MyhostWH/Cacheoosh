@@ -29,7 +29,7 @@ final class CookieBannerPro {
 
 	/** The signal counts only when the plugin's own blocker raised it. */
 	public static function claim(): void {
-		foreach (debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 8) as $frame) {
+		foreach (debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 8) as $frame) { // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_debug_backtrace -- tells which plugin raised DONOTCACHEPAGE.
 			if ('CBP_Content_Blocker' === ($frame['class'] ?? '')) {
 				self::$claimed = true;
 				return;

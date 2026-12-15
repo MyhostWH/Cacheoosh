@@ -49,7 +49,7 @@ final class Preload {
 		$home = home_url('/');
 		$urls = array_merge([$home], self::homeLinks($home), \MyHost\MyCache\Cache\Index::popular(self::MAX_QUEUE));
 		if ('site' === Settings::get('preload_mode')) {
-			$ids = get_posts(['post_type' => array_values(get_post_types(['public' => true])), 'post_status' => 'publish', 'has_password' => false, 'numberposts' => self::MAX_QUEUE, 'orderby' => 'date', 'fields' => 'ids', 'no_found_rows' => true, 'suppress_filters' => true]);
+			$ids = get_posts(['post_type' => array_values(get_post_types(['public' => true])), 'post_status' => 'publish', 'has_password' => false, 'numberposts' => self::MAX_QUEUE, 'orderby' => 'date', 'fields' => 'ids', 'no_found_rows' => true, 'suppress_filters' => true]); // phpcs:ignore WordPressVIPMinimum.Performance.WPQueryParams.SuppressFilters_suppress_filters -- every language's pages, not only the current one.
 			_prime_post_caches($ids, false, false); // One query, not one per get_permalink().
 			$urls = array_merge($urls, array_filter(array_map('get_permalink', $ids)));
 		}
@@ -80,7 +80,7 @@ final class Preload {
 	 * @return list<string>
 	 */
 	public static function linksIn(string $html, string $home, bool $trailingSlash = true): array {
-		$base = parse_url($home);
+		$base = wp_parse_url($home);
 		$origin = ($base['scheme'] ?? 'https') . '://' . ($base['host'] ?? '');
 		preg_match_all('~<a\s[^>]*?href\s*=\s*["\']([^"\'#]*)~i', $html, $m);
 		$out = [];
@@ -89,7 +89,7 @@ final class Preload {
 			if (str_starts_with($href, '/') && !str_starts_with($href, '//')) {
 				$href = $origin . $href;
 			}
-			$p = parse_url($href);
+			$p = wp_parse_url($href);
 			if (!$p || strtolower($p['host'] ?? '') !== strtolower($base['host'] ?? '') || isset($p['query'])) {
 				continue;
 			}

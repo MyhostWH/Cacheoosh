@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace MyHost\MyCache\Cache;
 
+// phpcs:disable WordPress.WP.AlternativeFunctions -- Cache files need plain PHP file calls: atomic rename, mtime via touch, return values; WP_Filesystem may be FTP and is not loaded for visitors.
+
 /**
  * Cache garbage collection and disk accounting. WordPress-free (unit-tested on a temp dir).
  *

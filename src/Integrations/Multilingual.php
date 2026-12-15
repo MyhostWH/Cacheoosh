@@ -39,9 +39,9 @@ final class Multilingual {
 		}
 		if (defined('ICL_SITEPRESS_VERSION')) {
 			$type = 'post_' . $post->post_type;
-			$trid = apply_filters('wpml_element_trid', null, $post->ID, $type);
+			$trid = apply_filters('wpml_element_trid', null, $post->ID, $type); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- another plugin's hook.
 			if ($trid) {
-				foreach ((array) apply_filters('wpml_get_element_translations', null, $trid, $type) as $t) {
+				foreach ((array) apply_filters('wpml_get_element_translations', null, $trid, $type) as $t) { // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- another plugin's hook.
 					$ids[] = (int) ($t->element_id ?? 0);
 				}
 			}
@@ -57,8 +57,8 @@ final class Multilingual {
 			}
 		}
 		if (defined('ICL_SITEPRESS_VERSION')) {
-			foreach ((array) apply_filters('wpml_active_languages', null, []) as $lang) {
-				$urls[] = (string) apply_filters('wpml_permalink', home_url('/'), $lang['code'] ?? '', true);
+			foreach ((array) apply_filters('wpml_active_languages', null, []) as $lang) { // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- another plugin's hook.
+				$urls[] = (string) apply_filters('wpml_permalink', home_url('/'), $lang['code'] ?? '', true); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- another plugin's hook.
 			}
 		}
 		return $urls;
