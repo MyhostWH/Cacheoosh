@@ -416,6 +416,7 @@ final class Admin {
 			self::number('lazy_skip', (int) $s['lazy_skip'], __('Load the first images immediately', 'mycache'), __('The first images are usually above the fold, often the largest one (LCP). Lazy-loading them makes the page slower.', 'mycache'), 0, 10);
 			self::toggle('dimensions', $s['dimensions'], __('Add missing image width and height', 'mycache'), __('Prevents layout shift (CLS) for Media Library images that are printed without dimensions.', 'mycache'));
 			self::toggle('yt_facade', $s['yt_facade'], __('YouTube preview images', 'mycache'), __('Shows the video thumbnail with a play button and loads the YouTube player only on click. Saves about 1 MB per video.', 'mycache'));
+			self::toggle('delay_bg_video', $s['delay_bg_video'], __('Elementor background videos after first interaction', 'mycache'), __('Background videos of Elementor sections and containers start after the visitor first scrolls, taps or moves the mouse. Until then the section shows its background color or image. Often saves several MB on phones.', 'mycache'));
 			self::sectionEnd();
 
 			self::sectionStart(__('Fonts', 'mycache'), 'font', __('List only the one or two fonts used above the fold, such as the heading font. Every preloaded file competes with the main image.', 'mycache'), 5);
@@ -648,7 +649,7 @@ final class Admin {
 	private const ICONS = [
 		'mobile' => 'phone', 'debug' => 'bug', 'browser_cache' => 'sun', 'ttl_hours' => 'hist', 'ttl_days' => 'hist', 'max_files' => 'page', 'max_mb' => 'disk',
 		'minify_css' => 'squeeze', 'minify_js' => 'squeeze', 'defer_js' => 'script', 'defer_exclude' => 'exc', 'delay_js' => 'hand', 'delay_timeout' => 'hist', 'delay_exclude' => 'exc',
-		'lcp_preload' => 'up', 'lazy' => 'img', 'lazy_skip' => 'img', 'dimensions' => 'img', 'yt_facade' => 'play',
+		'lcp_preload' => 'up', 'lazy' => 'img', 'lazy_skip' => 'img', 'dimensions' => 'img', 'yt_facade' => 'play', 'delay_bg_video' => 'play',
 		'font_swap' => 'swap', 'local_gfonts' => 'font', 'font_preload' => 'up', 'speculation' => 'link',
 		'no_emoji' => 'cut', 'no_embeds' => 'cut', 'no_dashicons' => 'cut', 'no_jquery_migrate' => 'cut', 'no_xmlrpc' => 'shield', 'no_head_clutter' => 'cut', 'no_woo_assets' => 'cart',
 		'heartbeat_front' => 'pulse', 'heartbeat_admin' => 'pulse', 'heartbeat_editor' => 'pulse', 'opt_exclude_paths' => 'exc',

@@ -18,7 +18,7 @@ final class Optimizer {
 	public static function register(): void {
 		$s = Settings::all();
 
-		if (HtmlOptimizer::supported() && ($s['lcp_preload'] || $s['lazy'] || $s['yt_facade'] || $s['delay_js'] || $s['dimensions'])) {
+		if (HtmlOptimizer::supported() && ($s['lcp_preload'] || $s['lazy'] || $s['yt_facade'] || $s['delay_js'] || $s['dimensions'] || $s['delay_bg_video'])) {
 			add_action('template_redirect', [self::class, 'startBuffer'], 1);
 		}
 		if ($s['minify_css']) {

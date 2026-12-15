@@ -26,7 +26,7 @@ final class HtmlOptimizer {
 	public static function off(): array {
 		return [
 			'lcp_preload' => false, 'lazy' => false, 'lazy_skip' => 2, 'dimensions' => false,
-			'yt_facade' => false,
+			'yt_facade' => false, 'delay_bg_video' => false,
 			'delay_js' => false, 'delay_exclude' => [], 'delay_timeout' => 10,
 		];
 	}
@@ -44,7 +44,7 @@ final class HtmlOptimizer {
 		if (!self::supported()) {
 			return $html;
 		}
-		if (!$o['lcp_preload'] && !$o['lazy'] && !$o['yt_facade'] && !$o['delay_js'] && !$o['dimensions']) {
+		if (!$o['lcp_preload'] && !$o['lazy'] && !$o['yt_facade'] && !$o['delay_js'] && !$o['dimensions'] && !$o['delay_bg_video']) {
 			return $html;
 		}
 		if (false === stripos($html, '</html>') || false === stripos($html, '<body')) {
@@ -59,8 +59,12 @@ final class HtmlOptimizer {
 			$img = 0;
 			$delayed = 0;
 			$touched = 0;
+			$videos = 0;
 			while ($p->next_tag()) {
 				$tag = $p->get_tag();
+				if ($o['delay_bg_video'] && self::holdBackgroundVideo($p)) {
+					$videos++;
+				}
 				// Pending edits are re-checked on every later tag: apply them in batches (800 images: ~220 ms -> ~40 ms).
 				if (('IMG' === $tag || 'IFRAME' === $tag || 'SCRIPT' === $tag) && 0 === ++$touched % 50) {
 					$p->get_updated_html();
@@ -101,6 +105,9 @@ final class HtmlOptimizer {
 			}
 			if ($delayed) {
 				$out = self::injectLoader($out, (int) $o['delay_timeout']);
+			}
+			if ($videos) {
+				$out = self::injectScript($out, 'mycache-bgv', 'bgvideo.js');
 			}
 			return $out;
 		} catch (\Throwable $e) {
@@ -267,6 +274,32 @@ final class HtmlOptimizer {
 		$js = trim((string) file_get_contents(dirname(__DIR__, 2) . '/assets/front/delay.js'));
 		$tag = '<script id="mycache-delay" data-timeout="' . max(0, $timeout) . '">' . $js . '</script>';
 		return substr($html, 0, $pos) . $tag . substr($html, $pos);
+	}
+
+	// ---- Elementor background videos ---------------------------------------------
+
+	/**
+	 * Elementor starts a background video (Vimeo, YouTube or a file) when its frontend script
+	 * reads "video" in data-settings. Show it as a plain background until the first interaction;
+	 * bgvideo.js then puts "video" back and asks Elementor to set the element up again.
+	 */
+	private static function holdBackgroundVideo(\WP_HTML_Tag_Processor $p): bool {
+		$settings = $p->get_attribute('data-settings');
+		if (!is_string($settings) || !str_contains($settings, '"background_background":"video"') || !str_contains($settings, 'background_video_link')) {
+			return false;
+		}
+		$p->set_attribute('data-settings', str_replace('"background_background":"video"', '"background_background":"classic"', $settings));
+		$p->set_attribute('data-mycache-bgv', true);
+		return true;
+	}
+
+	private static function injectScript(string $html, string $id, string $file): string {
+		$pos = strripos($html, '</body>');
+		if (false === $pos) {
+			return $html;
+		}
+		$js = trim((string) file_get_contents(dirname(__DIR__, 2) . '/assets/front/' . $file));
+		return substr($html, 0, $pos) . '<script id="' . $id . '" data-no-delay>' . $js . '</script>' . substr($html, $pos);
 	}
 
 	/** @return array<string,list<string>> */

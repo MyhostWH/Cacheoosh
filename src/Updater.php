@@ -37,23 +37,19 @@ final class Updater {
 		if (is_array($cached)) {
 			return $cached;
 		}
-		$res = wp_remote_get('https://api.github.com/repos/' . self::REPO . '/releases/latest', [
-			'timeout' => 10,
-			'headers' => ['Accept' => 'application/vnd.github+json'],
-			'user-agent' => 'MyCache/' . MYCACHE_VERSION,
-		]);
-		$json = 200 === (int) wp_remote_retrieve_response_code($res) ? json_decode((string) wp_remote_retrieve_body($res), true) : null;
+		// Not the API: it allows 60 calls an hour per IP, which shared hosts use up. The site's own
+		// "latest release" link redirects to the newest tag, and the zip link answers 302 only when attached.
+		$base = 'https://github.com/' . self::REPO . '/releases/';
+		$req = ['timeout' => 10, 'redirection' => 0, 'user-agent' => 'MyCache/' . MYCACHE_VERSION];
+		$loc = (string) wp_remote_retrieve_header(wp_remote_head($base . 'latest', $req), 'location');
 		$out = [];
-		if (is_array($json) && preg_match('~^v?(\d+\.\d+\.\d+)$~', (string) ($json['tag_name'] ?? ''), $m)) {
-			foreach ((array) ($json['assets'] ?? []) as $asset) {
-				$zip = (string) ($asset['browser_download_url'] ?? '');
-				// Only this repo's own release files: the package URL is what WordPress installs.
-				if ('mycache.zip' === ($asset['name'] ?? '') && str_starts_with($zip, 'https://github.com/' . self::REPO . '/releases/download/')) {
-					$out = ['version' => $m[1], 'url' => (string) ($json['html_url'] ?? 'https://github.com/' . self::REPO), 'package' => $zip];
-				}
+		if (preg_match('~^' . preg_quote($base, '~') . 'tag/(v?(\d+\.\d+\.\d+))$~', $loc, $m)) {
+			$zip = $base . 'download/' . $m[1] . '/mycache.zip';
+			if (302 === (int) wp_remote_retrieve_response_code(wp_remote_head($zip, $req))) {
+				$out = ['version' => $m[2], 'url' => $loc, 'package' => $zip];
 			}
 		}
-		// GitHub allows 60 unauthenticated calls an hour per IP: a failure waits an hour too.
+		// A failure waits an hour before asking again.
 		set_site_transient(self::CACHE, $out, $out ? 12 * HOUR_IN_SECONDS : HOUR_IN_SECONDS);
 		return $out;
 	}
