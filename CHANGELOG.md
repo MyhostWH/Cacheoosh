@@ -2,6 +2,24 @@
 
 All notable changes to MyCache. Versions follow [semantic versioning](https://semver.org/).
 
+## 0.2.13 - 2026-12-15
+
+- Pages showing a category or tag refresh when it is renamed; author pages refresh when the author's name changes.
+- Response headers set by other plugins are kept on cached pages.
+- Saving settings clears the cache only when the change affects pages.
+- Delayed scripts download in parallel; a first click on an icon is no longer lost; page load handlers run once.
+- WooCommerce: plain "Geolocate" no longer serves one country's prices to all; sale end times, stock text and filters handled better.
+- Currency switcher (WCML, WOOCS, CURCY), page builder and Cookie Banner Pro integrations improved.
+- CSS and JS minifier fixes; minified files are rebuilt once.
+- Compressed pages work on hosts with PHP output compression set to a size.
+- Many smaller fixes in cleanup, preload, Site Health and the admin screens.
+
+## 0.2.12 - 2026-12-15
+
+- Admin notices from WordPress and other plugins show on MyCache screens again.
+- Added scripts are built by WordPress, so a site security policy (nonce) reaches them.
+- Cache files are handled through WordPress's file API.
+
 ## 0.2.11 - 2026-12-15
 
 - Code cleanup to WordPress coding standards; readme.txt added.

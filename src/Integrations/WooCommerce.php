@@ -47,10 +47,14 @@ final class WooCommerce {
 		add_action('woocommerce_variation_set_stock', [self::class, 'onStock']);
 		add_action('updated_post_meta', [self::class, 'onMeta'], 10, 3);
 		add_action('added_post_meta', [self::class, 'onMeta'], 10, 3);
+		add_action('deleted_post_meta', [self::class, 'onMeta'], 10, 3);
 		add_action(self::SALE_HOOK, [self::class, 'onSaleBoundary']);
 		add_action('shutdown', [self::class, 'resolve'], -1); // Before Purger::flush (priority 0).
 		add_filter('mycache_store_bypass', [self::class, 'storeBypass']);
 		add_action('wp_footer', [self::class, 'printCartScript'], 99); // After footer scripts: WooCommerce's own fragments script is known by then.
+		// Switching to plain geolocation: pages cached before must not be served to other countries.
+		add_action('update_option_woocommerce_default_customer_address', [Purger::class, 'all']);
+		add_action('add_option_woocommerce_default_customer_address', [Purger::class, 'all']);
 	}
 
 	public static function printCartScript(): void {
@@ -66,7 +70,7 @@ final class WooCommerce {
 	 */
 	public static function cartScript(): string {
 		$url = wp_json_encode(esc_url_raw(\WC_AJAX::get_endpoint('get_refreshed_fragments')));
-		return '<script id="mycache-cart" data-no-delay>(function(){'
+		return wp_get_inline_script_tag('(function(){'
 			. 'var c=document.cookie,m=c.match(/(?:^|; )woocommerce_items_in_cart=([^;]*)/);'
 			. 'if(!m||!(+m[1]>0)||window.wc_cart_fragments_params)return;'
 			. 'var h=(c.match(/(?:^|; )woocommerce_cart_hash=([^;]*)/)||[])[1]||"",k="mycache_wc_fragments",s;'
@@ -77,7 +81,7 @@ final class WooCommerce {
 			. 'fetch(' . $url . ',{method:"POST",credentials:"same-origin"}).then(function(r){return r.json();}).then(function(d){'
 			. 'if(!d||!d.fragments)return;put(d.fragments);'
 			. 'try{sessionStorage.setItem(k,JSON.stringify({h:d.cart_hash||h,f:d.fragments}));}catch(x){}'
-			. '}).catch(function(){});})();</script>' . "\n";
+			. '}).catch(function(){});})();', ['id' => 'mycache-cart', 'data-no-delay' => true]);
 	}
 
 	/** @param \WC_Product $product */
@@ -90,7 +94,7 @@ final class WooCommerce {
 		$changed = array_keys($product->get_changes());
 		if (array_diff($changed, self::STOCK_PROPS)) {
 			self::$content[$id] = true;
-		} elseif (in_array('stock_quantity', $changed, true)) {
+		} elseif (array_intersect($changed, ['stock_quantity', 'low_stock_amount', 'backorders'])) { // All change the stock text on the product page.
 			self::$stock[$id] = true;
 		}
 	}
@@ -121,6 +125,9 @@ final class WooCommerce {
 	public static function storeBypass(mixed $reason): string {
 		if ('' !== $reason) {
 			return (string) $reason;
+		}
+		if (self::geoBlocksStore()) {
+			return 'woo-geolocation-mode';
 		}
 		if (function_exists('WC') && WC()->customer && WC()->countries) {
 			$geo = self::geoReason((string) get_option('woocommerce_default_customer_address'), (string) (WC()->customer->get_taxable_address()[0] ?? ''), (string) WC()->countries->get_base_country());
@@ -211,7 +218,11 @@ final class WooCommerce {
 		if (!taxonomy_exists($tax)) {
 			return false;
 		}
-		foreach (explode(',', $value) as $slug) {
+		$slugs = explode(',', $value);
+		if (count($slugs) > 20) {
+			return false; // No real filter picks that many terms; each one is a query.
+		}
+		foreach ($slugs as $slug) {
 			if (!term_exists(sanitize_title($slug), $tax)) {
 				return false;
 			}
@@ -248,6 +259,14 @@ final class WooCommerce {
 		return 'geolocation_ajax' === get_option('woocommerce_default_customer_address');
 	}
 
+	/**
+	 * Plain "Geolocate" renders prices for the visitor's country on the server: the drop-in would
+	 * serve one country's copy to all (WooCommerce calls it incompatible with page caching). Nothing is stored.
+	 */
+	public static function geoBlocksStore(): bool {
+		return self::active() && 'geolocation' === get_option('woocommerce_default_customer_address');
+	}
+
 	private static function purgeProduct(int $id): void {
 		$post = get_post($id);
 		if ($post && 'product_variation' === $post->post_type && $post->post_parent) {
@@ -264,10 +283,15 @@ final class WooCommerce {
 		if (!$product) {
 			return;
 		}
-		wp_clear_scheduled_hook(self::SALE_HOOK, [$id]);
-		foreach ([$product->get_date_on_sale_from('edit'), $product->get_date_on_sale_to('edit')] as $date) {
-			if ($date && $date->getTimestamp() > time()) {
-				wp_schedule_single_event($date->getTimestamp() + 60, self::SALE_HOOK, [$id]);
+		// Separate args per boundary: WordPress drops a second same-args event less than 10 minutes away.
+		foreach ([[[$id], $product->get_date_on_sale_from('edit')], [[$id, 'end'], $product->get_date_on_sale_to('edit')]] as [$args, $date]) {
+			$at = $date && $date->getTimestamp() > time() ? $date->getTimestamp() + 60 : false;
+			if (wp_next_scheduled(self::SALE_HOOK, $args) === $at) {
+				continue; // Unchanged: no cron write (big imports).
+			}
+			wp_clear_scheduled_hook(self::SALE_HOOK, $args);
+			if (false !== $at) {
+				wp_schedule_single_event($at, self::SALE_HOOK, $args);
 			}
 		}
 	}

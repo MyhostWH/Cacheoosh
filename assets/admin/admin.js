@@ -395,6 +395,13 @@
 		let last = null;
 		const wzOpen = () => {
 			last = document.activeElement;
+			// Reopened after a run (failed, or closed without reload): start from a clean step 3.
+			done.disabled = true;
+			done.textContent = doneLabel;
+			delete done.dataset.reload;
+			$('.mc-go', wz).hidden = false;
+			msg.textContent = msgLabel;
+			barW.style.width = '';
 			wz.hidden = false;
 			requestAnimationFrame(() => wz.classList.add('is-show'));
 			wzStep(0);
@@ -412,6 +419,7 @@
 		};
 		// Shows the outcome of enable; exposed on the dialog so it can be checked by hand.
 		const msg = $('[data-wz-msg]', wz), barW = $('[data-wz-bar]', wz), done = $('[data-wz-done]', wz);
+		const doneLabel = done.textContent, msgLabel = msg.textContent;
 		wz.result = (d) => {
 			applying = false;
 			barW.style.width = '100%';
@@ -434,8 +442,7 @@
 			if (!e.target.closest('[data-wz-go]')) return;
 			const level = $('input[name="mc-level"]:checked', wz).value;
 			if (level === 'manual') {
-				await call('wizard', { level });
-				location.href = cfg.page + 'mycache-optimize';
+				if (await call('wizard', { level })) location.href = cfg.page + 'mycache-optimize';
 				return;
 			}
 			applying = true;
@@ -464,13 +471,20 @@
 	// Preload tab: the queue counts down live while pages are being fetched.
 	const queue = $('[data-mc-queue]');
 	if (queue && +queue.textContent.replace(/\D/g, '')) {
-		const poll = setInterval(async () => {
-			if (document.hidden) return;
-			const r = await fetch(cfg.root + 'status', { headers: { 'X-WP-Nonce': cfg.nonce } }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
-			if (!r) return clearInterval(poll);
-			countTo(queue, r.queue, 600);
-			if (!r.queue) clearInterval(poll);
-		}, 3000);
+		// Every 3 s while the queue moves; backs off to 30 s while it is paused or stuck.
+		let delay = 3000, prev = null;
+		const poll = async () => {
+			if (!document.hidden) {
+				const r = await fetch(cfg.root + 'status', { headers: { 'X-WP-Nonce': cfg.nonce } }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+				if (!r) return;
+				countTo(queue, r.queue, 600);
+				if (!r.queue) return;
+				delay = r.paused || r.queue === prev ? Math.min(30000, Math.max(10000, delay * 2)) : 3000;
+				prev = r.queue;
+			}
+			setTimeout(poll, delay);
+		};
+		setTimeout(poll, delay);
 	}
 
 	root.addEventListener('click', async (e) => {
@@ -535,7 +549,7 @@
 		if (!input || !input.files[0]) return;
 		try {
 			const json = JSON.parse(await input.files[0].text());
-			if (!json || json.mycache !== 1 || typeof json.settings !== 'object') throw new Error();
+			if (!json || json.mycache !== 1 || !json.settings || typeof json.settings !== 'object' || Array.isArray(json.settings)) throw new Error();
 			if (await call('settings', json.settings)) reloadSoon();
 		} catch (err) {
 			show([cfg.badJson], false);

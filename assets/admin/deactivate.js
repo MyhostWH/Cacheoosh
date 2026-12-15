@@ -36,7 +36,7 @@
 			if (k.key === 'Escape' && !go.disabled) close();
 			if (k.key !== 'Tab') return;
 			// Keep focus inside the dialog.
-			const f = [...ov.querySelectorAll('input:checked,button:not([disabled])')], first = f[0], end = f[f.length - 1];
+			const f = [...ov.querySelectorAll('input:checked:not([disabled]),button:not([disabled])')], first = f[0], end = f[f.length - 1];
 			if (k.shiftKey && document.activeElement === first) (k.preventDefault(), end.focus());
 			else if (!k.shiftKey && document.activeElement === end) (k.preventDefault(), first.focus());
 		});
@@ -46,10 +46,13 @@
 			if (!k.target.closest('[data-go]')) return;
 			go.disabled = true;
 			if (ov.querySelector('input:checked').value === 'wipe') {
+				const radios = ov.querySelectorAll('input');
+				radios.forEach((i) => (i.disabled = true)); // The choice is made: no switching to "keep" mid-wipe.
 				const r = await fetch(c.root + 'forget', { method: 'POST', headers: { 'X-WP-Nonce': c.nonce } }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
 				if (!r || !r.ok) {
 					// The user asked for a wipe: never deactivate as if it happened.
 					go.disabled = false;
+					radios.forEach((i) => (i.disabled = false));
 					go.textContent = c.failed;
 					return;
 				}

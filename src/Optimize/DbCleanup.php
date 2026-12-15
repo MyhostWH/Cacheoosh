@@ -167,10 +167,12 @@ final class DbCleanup {
 			return array_map('intval', (array) $wpdb->get_col($wpdb->prepare("SELECT r.ID $from ORDER BY r.ID ASC LIMIT %d", $sqlLimit)));
 		}
 		$out = [];
-		foreach (array_keys(self::revisionParents($keep)) as $pid) {
-			$ids = array_map('intval', (array) $wpdb->get_col($wpdb->prepare("SELECT r.ID $from AND r.post_parent = %d ORDER BY r.post_date DESC, r.ID DESC", $pid)));
-			$out = array_merge($out, array_slice($ids, $keep));
-			if (count($out) >= $limit) {
+		foreach (self::revisionParents($keep) as $pid => $count) {
+			// Skip the newest $keep in SQL and fetch only as many as are still needed.
+			$want = min($count - $keep, $sqlLimit - count($out));
+			$ids = array_map('intval', (array) $wpdb->get_col($wpdb->prepare("SELECT r.ID $from AND r.post_parent = %d ORDER BY r.post_date DESC, r.ID DESC LIMIT %d OFFSET %d", $pid, $want, $keep)));
+			$out = array_merge($out, $ids);
+			if (count($out) >= $sqlLimit) {
 				break;
 			}
 		}

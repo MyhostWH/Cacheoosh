@@ -16,9 +16,10 @@ final class CookieBannerPro {
 
 	private static ?bool $before = null;
 	private static bool $claimed = false;
+	private static bool $other = false;
 
 	public static function register(): void {
-		add_action('template_redirect', [self::class, 'mark'], PHP_INT_MIN); // Before the plugin sets the flag.
+		add_action('template_redirect', [self::class, 'mark'], 9); // The plugin sets the flag at priority 10: anything earlier counts as someone else's.
 		add_action('donotcachepage', [self::class, 'claim']);
 	}
 
@@ -27,7 +28,7 @@ final class CookieBannerPro {
 		self::$before = defined('DONOTCACHEPAGE');
 	}
 
-	/** The signal counts only when the plugin's own blocker raised it. */
+	/** The signal counts only when the plugin's own blocker raised it; any other sender keeps the flag in force. */
 	public static function claim(): void {
 		foreach (debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 8) as $frame) { // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_debug_backtrace -- tells which plugin raised DONOTCACHEPAGE.
 			if ('CBP_Content_Blocker' === ($frame['class'] ?? '')) {
@@ -35,15 +36,17 @@ final class CookieBannerPro {
 				return;
 			}
 		}
+		self::$other = true;
 	}
 
 	/** True when Cookie Banner Pro alone set DONOTCACHEPAGE for this request. */
 	public static function owns(): bool {
-		return self::$claimed && false === self::$before;
+		return self::$claimed && !self::$other && false === self::$before;
 	}
 
 	public static function reset(): void {
 		self::$before = null;
 		self::$claimed = false;
+		self::$other = false;
 	}
 }

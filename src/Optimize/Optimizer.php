@@ -95,7 +95,8 @@ final class Optimizer {
 		foreach (['cart', 'checkout', 'myaccount'] as $page) {
 			$path = (string) wp_parse_url(wc_get_page_permalink($page), PHP_URL_PATH);
 			if ('' !== $path && str_starts_with($path, $home . '/') && '/' !== substr($path, strlen($home))) {
-				$paths[] = rtrim(substr($path, strlen($home)), '/') . '/*';
+				$rel = rtrim(substr($path, strlen($home)), '/');
+				array_push($paths, $rel, $rel . '/*'); // "/cart/*" alone misses the "/cart" link itself.
 			}
 		}
 		return $paths;

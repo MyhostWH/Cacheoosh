@@ -36,7 +36,7 @@ final class PathNormalizer {
 		}
 
 		foreach (explode('/', $path) as $segment) {
-			if ('.' === $segment || '..' === $segment || strlen($segment) > 255) {
+			if ('.' === $segment || '..' === $segment || str_ends_with($segment, '.') || strlen($segment) > 255) { // Windows drops a trailing dot: "a." and "a" are one folder.
 				return null;
 			}
 		}

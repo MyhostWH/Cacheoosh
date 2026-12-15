@@ -33,7 +33,8 @@ final class Store {
 		if ('' === $reason) {
 			$reason = self::variantCap($d);
 		}
-		if ('' === $reason && self::purgedSince($d, (float) ($_SERVER['REQUEST_TIME_FLOAT'] ?? microtime(true)))) { // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- a number set by PHP.
+		$start = (float) ($_SERVER['REQUEST_TIME_FLOAT'] ?? microtime(true)); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- a number set by PHP.
+		if ('' === $reason && self::purgedSince($d, $start)) {
 			$reason = 'purged-during-render'; // This render read the content before an edit purged it.
 		}
 		if ('' === $reason) {
@@ -42,19 +43,30 @@ final class Store {
 			// valid: backdate it so the drop-in, .htaccess (via GC) and preload all see the short life.
 			$short = isset($cfg['ttl_short']) && $cfg['ttl_short'] < $cfg['ttl'] && self::hasUnknownNonce($html, (array) apply_filters('mycache_safe_nonce_patterns', self::SAFE_NONCES));
 			$mtime = $short ? time() - ((int) $cfg['ttl'] - (int) $cfg['ttl_short']) : 0;
-			if (!FileStore::storePage($d, $html . $stamp, $cfg['encodings'], $mtime)) {
+			if (!FileStore::storePage($d, $html . $stamp, $cfg['encodings'], $mtime, self::securityHeaders(headers_list()))) {
 				$reason = 'write-failed';
+			} elseif (self::purgedSince($d, $start)) {
+				// A purge landed while the files were written: the copy must not outlive it.
+				foreach (['', '.gz', '.br', '.h'] as $ext) {
+					FileStore::fs()->delete($d->path() . $ext, false, 'f');
+				}
+				$reason = 'purged-during-render';
 			} else {
 				self::index($d, $mtime);
 			}
 		}
 		if ($cfg['mobile'] && !headers_sent()) {
-			header('Vary: User-Agent', false); // Same variance as the cached copy, for shared caches.
+			header('Vary: User-Agent, Sec-CH-UA-Mobile', false); // Same variance as the cached copy, for shared caches.
 		}
 		if ($cfg['debug'] && !headers_sent()) {
 			header('X-MyCache-Cache: ' . ('' === $reason ? 'MISS-SAVED' : 'LIVE-' . $reason));
 		}
 		return $html;
+	}
+
+	/** The security header lines (Runtime::SECURITY_HEADERS) of a response, for the page's sidecar. WordPress-free. */
+	public static function securityHeaders(array $headers): string {
+		return implode("\n", array_filter($headers, static fn($h) => !preg_match('~[\r\n]~', (string) $h) && in_array(strtolower(trim((string) strstr((string) $h, ':', true))), Runtime::SECURITY_HEADERS, true)));
 	}
 
 	/** True when a cookie name starts with one of $prefixes (compared the way PHP mangles "." and " "). WordPress-free. */
@@ -86,7 +98,7 @@ final class Store {
 
 	/** 'query-cap' when this new query variant would exceed the per-page limit. Existing copies may always refresh. */
 	public static function variantCap(Decision $d): string {
-		if (!str_contains($d->file, '-q') || is_file($d->path())) {
+		if (!str_contains($d->file, '-q') || is_file($d->path()) || !is_dir($d->dir)) {
 			return '';
 		}
 		$n = count(preg_grep('~^index.*-q[a-f0-9]+(-[^.]+)?\.html$~', scandir($d->dir) ?: []) ?: []); // Not glob: paths may hold [ or *.
@@ -116,9 +128,9 @@ final class Store {
 			$html = (string) preg_replace($re, '$1', $html);
 		}
 		return (bool) preg_match(
-			'~[\w-]*nonce[\w-]*["\']?\s*[:=]\s*["\'][a-f0-9]{10}["\']'
-			. '|name=["\'][\w-]*nonce[\w-]*["\'][^>]*value=["\'][a-f0-9]{10}'
-			. '|value=["\'][a-f0-9]{10}["\'][^>]*name=["\'][\w-]*nonce'
+			'~[\w-]*nonce[\w-]*["\']?\s*[:=]\s*["\']?[a-f0-9]{10}(?![\w-])'
+			. '|name\s*=\s*["\']?[\w-]*nonce[\w-]*["\']?[^>]*value\s*=\s*["\']?[a-f0-9]{10}(?![\w-])'
+			. '|value\s*=\s*["\']?[a-f0-9]{10}["\']?[^>]*name\s*=\s*["\']?[\w-]*nonce'
 			. '|nonce=[a-f0-9]{10}\b~i',
 			$html
 		);

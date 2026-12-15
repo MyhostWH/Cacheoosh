@@ -46,14 +46,14 @@ final class Installer {
 			));
 		}
 
+		$wasOn = (bool) Settings::get('enabled');
+		$stopped = $wasOn && !self::isOurDropin(); // A failed write stopped serving and kept the pages (failWrite).
 		Settings::update(['enabled' => true]);
 		if (!self::writeConfig()) {
-			Settings::update(['enabled' => false]);
-			return self::fail(__('Could not write the cache configuration file.', 'mycache'));
+			return self::failWrite($wasOn, __('Could not write the cache configuration file.', 'mycache'));
 		}
 		if (!FileStore::atomicWrite($dropin, (string) file_get_contents(MYCACHE_DIR . 'dropins/advanced-cache.php'))) {
-			Settings::update(['enabled' => false]);
-			return self::fail(__('Could not write wp-content/advanced-cache.php.', 'mycache'));
+			return self::failWrite($wasOn, __('Could not write wp-content/advanced-cache.php.', 'mycache'));
 		}
 
 		if (!(defined('WP_CACHE') && WP_CACHE) && !self::addWpCache()) {
@@ -63,6 +63,9 @@ final class Installer {
 		$msg[] = self::installRules();
 		self::schedule();
 		Plugin::rememberConfig(); // Config and rules now match the current settings and plugins.
+		if ($stopped) {
+			\MyHost\MyCache\Cache\Purger::all(); // The kept pages may be from older settings: whoever retried, they go now.
+		}
 		return ['ok' => true, 'messages' => array_values(array_filter($msg))];
 	}
 
@@ -78,8 +81,13 @@ final class Installer {
 		wp_unschedule_hook(\MyHost\MyCache\Cache\Purger::REWARM_HOOK);
 		wp_unschedule_hook(\MyHost\MyCache\Optimize\Fonts::HOOK);
 		wp_unschedule_hook(\MyHost\MyCache\Integrations\WooCommerce::SALE_HOOK); // Per-product events (with args).
+		wp_unschedule_hook(\MyHost\MyCache\Integrations\Multilingual::RATE_HOOK);
 		delete_option('mycache_gc_cursor');
 		delete_option('mycache_gc_ran');
+		// Rename first: pages a time-boxed delete leaves behind must never be served after a re-enable.
+		if (is_dir(FileStore::pages())) {
+			@rename(FileStore::pages(), FileStore::root() . '/trash-' . bin2hex(random_bytes(4))); // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- atomic move, like FileStore::purgeAll().
+		}
 		FileStore::rmTree(FileStore::root(), microtime(true) + 20);
 		@rmdir(dirname(FileStore::root())); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- wp-content/cache, only if empty.
 		$forget ? delete_option(Settings::OPTION) : Settings::update(['enabled' => false]);
@@ -200,6 +208,9 @@ final class Installer {
 		update_option('mycache_serve_path', $test, false);
 		if ('htaccess' !== $test) {
 			FileStore::atomicWrite($file, self::stripBlock($before)); // Unused rules only add risk (and WP-CLI guesses Apache from any .htaccess).
+			if (SelfTest::$phpHeaders) {
+				return __('The site sends security headers (such as Content-Security-Policy or X-Frame-Options) from PHP. Only the PHP drop-in can repeat them on cached pages, so it serves them. To use TURBO, set these headers in the web server configuration instead.', 'mycache');
+			}
 			$msg = __('The web server did not serve from the fast-path rules, so they were removed. Pages are served by the PHP drop-in.', 'mycache');
 			/* translators: %s: value of the X-MyCache-Cache header, or an error message */
 			return '' === SelfTest::$got ? $msg : $msg . ' ' . sprintf(__('Test result: %s', 'mycache'), SelfTest::$got);
@@ -220,6 +231,25 @@ final class Installer {
 
 	private static function stripBlock(string $src): string {
 		return (string) preg_replace('~' . preg_quote(self::MARK_BEGIN, '~') . '.*?' . preg_quote(self::MARK_END, '~') . '\R*~s', '', $src);
+	}
+
+	/**
+	 * A first enable is undone. When already on (settings save, syncConfig), only serving stops: no drop-in
+	 * or rules left serving with an old config. The cache stays on and keeps its files; the config hash is
+	 * dropped so the next admin load or cron run tries again (Plugin::syncConfig). Health reports it.
+	 * @return array{ok:false, messages:list<string>}
+	 */
+	private static function failWrite(bool $wasOn, string $m): array {
+		if (!$wasOn) {
+			self::disable();
+			return self::fail($m);
+		}
+		self::removeRules();
+		if (self::isOurDropin()) {
+			wp_delete_file(WP_CONTENT_DIR . '/advanced-cache.php');
+		}
+		delete_option('mycache_config_hash');
+		return self::fail($m);
 	}
 
 	/** @return array{ok:false, messages:list<string>} */

@@ -96,7 +96,8 @@ final class Plugin {
 	public static function syncAllowed(): bool {
 		// Not from the command line (WP-CLI, php wp-cron.php): SERVER_SOFTWARE is empty there, so the
 		// .htaccess rules could not be rewritten. The next admin page load syncs instead.
-		return 'cli' !== PHP_SAPI && (is_admin() || wp_doing_cron());
+		// is_admin() is also true for anonymous admin-ajax.php calls: an admin must be signed in.
+		return 'cli' !== PHP_SAPI && ((is_admin() && current_user_can('manage_options')) || wp_doing_cron());
 	}
 
 	/**
@@ -111,8 +112,10 @@ final class Plugin {
 		}
 		// The drop-in decided this request with the old config: never store its output.
 		add_filter('mycache_store_bypass', static fn($r) => '' !== $r ? $r : 'config-sync');
-		Installer::enable(); // Rewrites config.php and the root rules.
-		Purger::all();
+		$res = Installer::enable(); // Rewrites config.php and the root rules.
+		if ($res['ok'] || Installer::isOurDropin()) { // A failed write stopped serving and keeps the pages; the retry that succeeds purges them.
+			Purger::all();
+		}
 	}
 
 	public static function configStale(): bool {
@@ -169,6 +172,7 @@ final class Plugin {
 			'strip_query' => $s['strip_query'],
 			'encodings' => $encodings,
 			'harmless_cookies' => self::harmlessCookies(),
+			'rules_version' => 2, // Bump when RulesBuilder output changes: the config hash then rewrites rules on existing sites.
 		]);
 	}
 

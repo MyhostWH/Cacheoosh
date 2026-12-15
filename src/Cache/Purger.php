@@ -42,7 +42,7 @@ final class Purger {
 		}
 		// Widget text lives in widget_* options; sidebars_widgets only changes when widgets move.
 		add_action('updated_option', static fn($option) => str_starts_with((string) $option, 'widget_') && self::all());
-		add_action('profile_update', static fn($id) => self::url(get_author_posts_url((int) $id)));
+		add_action('profile_update', [self::class, 'onProfile'], 10, 2);
 		add_action('upgrader_process_complete', [self::class, 'onUpgrade'], 10, 2);
 		// Updates outside the WordPress updater (FTP, git, host tools) still bump these versions.
 		foreach (['elementor_version', 'elementor_pro_version', 'woocommerce_version'] as $option) {
@@ -85,6 +85,28 @@ final class Purger {
 		$comment = 1 === $approved || '1' === $approved ? get_comment((int) $commentId) : null;
 		if ($comment) {
 			self::onPostId((int) $comment->comment_post_ID);
+		}
+	}
+
+	/** Most posts an author change purges one by one; more purge everything. */
+	public const AUTHOR_POSTS_CAP = 200;
+
+	/** The author archive, plus the author's posts when the name or URL they print changed (not the bio: wp_update_user() always passes it). */
+	public static function onProfile(mixed $id, mixed $old = null): void {
+		$id = (int) $id;
+		self::url(get_author_posts_url($id));
+		$user = get_userdata($id);
+		// Plugins call wp_update_user() on login or checkout: only a change shown on posts purges them.
+		if ($user && $old instanceof \WP_User && $old->display_name === $user->display_name && $old->user_nicename === $user->user_nicename && $old->user_url === $user->user_url) {
+			return;
+		}
+		$ids = get_posts(['author' => $id, 'post_type' => 'any', 'post_status' => 'publish', 'fields' => 'ids', 'numberposts' => self::AUTHOR_POSTS_CAP + 1, 'no_found_rows' => true, 'suppress_filters' => true]); // phpcs:ignore WordPressVIPMinimum.Performance.WPQueryParams.SuppressFilters_suppress_filters -- every language's posts.
+		if (count($ids) > self::AUTHOR_POSTS_CAP) {
+			self::all();
+			return;
+		}
+		foreach ($ids as $postId) {
+			self::$posts[(int) $postId] = true; // Index-tagged pages only; their permalinks are re-warmed.
 		}
 	}
 

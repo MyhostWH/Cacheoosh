@@ -54,7 +54,9 @@ final class Rest {
 				return rest_ensure_response(['ok' => true, 'messages' => [__('Settings reset to defaults.', 'mycache')]]);
 			}
 			$res = Installer::enable();
-			Purger::all(); // Pages built with the old settings must go: enable() already stored the new config hash.
+			if ($res['ok'] || Installer::isOurDropin()) { // A failed write stopped serving and keeps the pages; the retry that succeeds purges them.
+				Purger::all(); // Pages built with the old settings must go: enable() already stored the new config hash.
+			}
 			return rest_ensure_response($res);
 		});
 		$route('/preload', 'POST', static function () {
@@ -126,7 +128,7 @@ final class Rest {
 		$route('/mode', 'POST', static function (\WP_REST_Request $r) {
 			$mode = (string) $r->get_param('mode');
 			if (!in_array($mode, ['turbo', 'fast', 'off'], true)) {
-				return new \WP_Error('mycache_mode', 'Unknown mode.', ['status' => 400]);
+				return new \WP_Error('mycache_mode', __('Unknown mode.', 'mycache'), ['status' => 400]);
 			}
 			if ('off' === $mode) {
 				Installer::disable();
@@ -159,13 +161,30 @@ final class Rest {
 	public static function saveSettings(\WP_REST_Request $r): \WP_REST_Response {
 		$input = (array) $r->get_json_params();
 		unset($input['enabled']); // Only /enable and /disable change this.
+		$old = Settings::sanitize(Settings::all());
 		$s = Settings::update($input);
 		if ($s['enabled']) {
 			$res = Installer::enable(); // Rewrites config and rules for the new settings.
-			Purger::all();
+			if (($res['ok'] || Installer::isOurDropin()) && self::changesPages($old, $s)) { // A failed write stopped serving and keeps the pages; the retry that succeeds purges them.
+				Purger::all();
+			}
 			return rest_ensure_response($res);
 		}
 		return rest_ensure_response(['ok' => true, 'messages' => [__('Settings saved.', 'mycache')]]);
+	}
+
+	/**
+	 * Whether a settings save must purge: true unless every changed key is one that never reaches
+	 * a cached page or the drop-in config (preload, disk limits, admin-only). Unknown keys purge.
+	 */
+	public static function changesPages(array $old, array $new): bool {
+		$quiet = ['preload', 'preload_mode', 'preload_rate', 'preload_refresh', 'max_files', 'max_mb', 'revisions', 'heartbeat_admin', 'heartbeat_editor'];
+		foreach ($new as $key => $value) {
+			if (!in_array($key, $quiet, true) && (!array_key_exists($key, $old) || $old[$key] !== $value)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** @return array<string,mixed> */

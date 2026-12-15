@@ -53,7 +53,7 @@ final class Preload {
 			_prime_post_caches($ids, false, false); // One query, not one per get_permalink().
 			$urls = array_merge($urls, array_filter(array_map('get_permalink', $ids)));
 		}
-		$cap = (int) floor(self::maxFiles() * 0.8 / 2); // Each page is an .html plus a .gz.
+		$cap = (int) floor(self::maxFiles() * 0.8 / (1 + count((array) Plugin::runtimeConfig()['encodings']))); // Each page is an .html plus its .gz/.br.
 		return array_slice(array_values(array_unique(array_map('strval', $urls))), 0, min(self::MAX_QUEUE, $cap));
 	}
 
@@ -174,6 +174,7 @@ final class Preload {
 			]);
 			return self::pauseReason($res);
 		};
+		$paused = false;
 		while ($queue && $done < $rate && microtime(true) - $started < 20) {
 			$url = (string) array_shift($queue);
 			$jobs = [];
@@ -188,18 +189,21 @@ final class Preload {
 				$reason = $fetch($url, $mobile);
 				if ('' !== $reason) {
 					// Hosting resource limit, overload or a firewall: back off instead of adding load.
-					$strikes = (int) get_option(self::STRIKES, 0);
+					$strikes = $warmed ? 0 : (int) get_option(self::STRIKES, 0); // A success earlier in this run resets the count.
 					set_transient('mycache_preload_pause', $reason, self::pauseFor($strikes));
 					update_option(self::STRIKES, $strikes + 1, false);
 					array_unshift($queue, $url);
+					$paused = true;
 					break 2;
 				}
-				delete_option(self::STRIKES);
 				$warmed++;
 			}
 			if ($jobs && $url === home_url('/')) {
 				$queue = array_values(array_unique(array_merge($queue, self::homeLinks($url)))); // Home just saved: its links are known now.
 			}
+		}
+		if ($warmed && !$paused) {
+			delete_option(self::STRIKES); // Once per run, not per fetch.
 		}
 		if ($warmed) {
 			update_option(self::DONE, self::tallied((array) get_option(self::DONE, []), $warmed, wp_date('Y-m-d')), false);

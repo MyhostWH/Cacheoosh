@@ -11,7 +11,7 @@ namespace MyHost\MyCache\Optimize;
 final class JsMinifier {
 
 	/** Part of every copy's name: bump when output changes, so old copies are not reused. */
-	public const VERSION = '1';
+	public const VERSION = '2';
 
 	/** A space next to one of these can go (never between "<" and "!", which would start an HTML comment). */
 	private const PUNCT = '{}()[];,:=<>&|!*%^~';
@@ -20,11 +20,14 @@ final class JsMinifier {
 
 	/** Files that find other files relative to their own URL break when served from another folder. */
 	public static function risky(string $js): bool {
-		return (bool) preg_match('~currentScript|webpack|importScripts|\bWorker\s*\(|\bimport\s*\(|import\.meta|^\s*import[\s{*\'"]|^\s*export\s~m', $js);
+		return (bool) preg_match('~currentScript|document\.scripts|webpack|importScripts|\bWorker\s*\(|\bimport\s*\(|import\.meta|(?:^|[;}])\s*import[\s{*\'"]|(?:^|[;}])\s*export[\s{*]~m', $js);
 	}
 
 	public static function minify(string $js): string {
-		$in = str_replace(["\r\n", "\r"], "\n", $js);
+		if (str_contains($js, "\u{2028}") || str_contains($js, "\u{2029}")) {
+			return $js; // JS line terminators this tokenizer does not track: keep the file as written.
+		}
+		$in =str_replace(["\r\n", "\r"], "\n", $js);
 		$n = strlen($in);
 		$out = '';
 		$ws = ''; // Pending whitespace: '', ' ' or "\n".
@@ -108,6 +111,12 @@ final class JsMinifier {
 				$i = $j;
 				$value = !in_array($word, self::REGEX_AFTER, true);
 				continue;
+			}
+			if (('+' === $c || '-' === $c) && $next === $c) {
+				self::emit($out, $ws, $c . $c);
+				$i += 2;
+				$word = '';
+				continue; // $value unchanged: after "i++" a "/" divides, after a prefix "++" it does not.
 			}
 			self::emit($out, $ws, $c);
 			$i++;

@@ -26,7 +26,9 @@ final class Builders {
 
 	public static function register(): void {
 		foreach (self::GLOBAL_OPTIONS as $option) {
-			add_action('update_option_' . $option, [Purger::class, 'all']);
+			foreach (['update_option_', 'add_option_', 'delete_option_'] as $hook) {
+				add_action($hook . $option, [Purger::class, 'all']);
+			}
 		}
 		add_filter('mycache_store_bypass', [self::class, 'bypass']);
 	}
@@ -39,6 +41,6 @@ final class Builders {
 		if ('' !== $reason) {
 			return $reason;
 		}
-		return str_contains(esc_url_raw(wp_unslash((string) ($_SERVER['REQUEST_URI'] ?? ''))), '/jsf/') ? 'filter-url' : '';
+		return str_contains(rawurldecode(esc_url_raw(wp_unslash((string) ($_SERVER['REQUEST_URI'] ?? '')))), '/jsf/') ? 'filter-url' : '';
 	}
 }

@@ -8,8 +8,6 @@ declare(strict_types=1);
 
 namespace MyHost\MyCache\Optimize;
 
-// phpcs:disable WordPress.WP.AlternativeFunctions -- Cache files need plain PHP file calls: atomic rename, mtime via touch, return values; WP_Filesystem may be FTP and is not loaded for visitors.
-
 use MyHost\MyCache\Cache\FileStore;
 use MyHost\MyCache\Settings;
 
@@ -53,7 +51,7 @@ final class Fonts {
 		$mtime = @filemtime("$dir/$key/style.css");
 		if (false !== $mtime) {
 			if ($mtime < time() - DAY_IN_SECONDS) {
-				@touch("$dir/$key/style.css"); // Marks it in use, so gc() keeps it.
+				@FileStore::fs()->touch("$dir/$key/style.css"); // Marks it in use, so gc() keeps it.
 			}
 			return content_url("cache/mycache/fonts/$key/style.css");
 		}
@@ -111,7 +109,7 @@ final class Fonts {
 		self::work(microtime(true) + 25, 1);
 		$dir = self::dir();
 		if (!glob("$dir/*.want") && is_file("$dir/.stored")) {
-			@unlink("$dir/.stored");
+			FileStore::fs()->delete("$dir/.stored", false, 'f');
 			\MyHost\MyCache\Cache\Purger::all(); // Cached pages still link Google: re-render them with the local copies, once per chain.
 		}
 		self::schedule();
@@ -127,14 +125,14 @@ final class Fonts {
 			}
 			$key = basename($want, '.want');
 			$url = trim((string) @file_get_contents($want));
-			@unlink($want);
+			FileStore::fs()->delete($want, false, 'f');
 			if (!preg_match('~^[a-f0-9]{16}$~', $key) || !self::isGoogle($url) || self::key($url) !== $key || is_dir("$dir/$key")) {
 				continue;
 			}
 			$r = self::download($url, "$dir/$key", $deadline);
 			if ('done' === $r) {
 				$n++;
-				@touch("$dir/.stored");
+				@FileStore::fs()->touch("$dir/.stored");
 			} elseif ('more' === $r) {
 				FileStore::atomicWrite($want, $url); // Out of time but progressing: the next run resumes.
 			} else {
@@ -178,7 +176,7 @@ final class Fonts {
 			}
 			$new++;
 		}
-		if (!FileStore::atomicWrite("$part/style.css", $map['css']) || !@rename($part, $target)) {
+		if (!FileStore::atomicWrite("$part/style.css", $map['css']) || !@rename($part, $target)) { // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- atomic replace: WP_Filesystem::move() deletes the target first.
 			FileStore::rmTree($part, microtime(true) + 5);
 			return 'fail';
 		}
@@ -202,7 +200,7 @@ final class Fonts {
 			} elseif ((str_ends_with($name, '.part') || str_starts_with($name, '.tmp-')) && $age > DAY_IN_SECONDS) {
 				FileStore::rmTree($path, microtime(true) + 5); // A download that never finished.
 			} elseif (str_ends_with($name, '.fail') && $age > DAY_IN_SECONDS) {
-				@unlink($path);
+				FileStore::fs()->delete($path, false, 'f');
 			} elseif (str_ends_with($name, '.want')) {
 				$count++;
 			}
@@ -213,9 +211,9 @@ final class Fonts {
 		}
 		// A Google URL that changes per page (cache busters, text=) must not grow copies without end.
 		if ($count + count($used) - count($drop) >= self::MAX_COPIES) {
-			@touch("$dir/.full");
+			@FileStore::fs()->touch("$dir/.full");
 		} elseif (is_file("$dir/.full")) {
-			@unlink("$dir/.full");
+			FileStore::fs()->delete("$dir/.full", false, 'f');
 		}
 	}
 	/** wp_head: the admin's list of fonts to download first. */

@@ -16,6 +16,7 @@ final class Index {
 
 	private const VERSION = '3';
 	private const GLOBAL_ABOVE = 200;
+	private const TERMS_MAX = 200; // Terms have their own cap: a heavily tagged shop page stays tagged by its posts, not global.
 
 	/** @var array<int,true> */
 	private static array $posts = [];
@@ -30,7 +31,7 @@ final class Index {
 
 	/** Creates or upgrades the tables; cheap no-op when current. */
 	public static function maybeInstall(): void {
-		if (self::VERSION === get_option('mycache_db_version')) {
+		if (self::VERSION === get_option('mycache_db_version') || get_transient('mycache_db_retry')) {
 			return;
 		}
 		global $wpdb;
@@ -55,6 +56,12 @@ final class Index {
 			PRIMARY KEY  (entry_id,kind,object_id),
 			KEY object (kind,object_id)
 		) $charset;");
+		foreach ([self::table(), self::tagTable()] as $table) {
+			if ($table !== $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table)))) {
+				set_transient('mycache_db_retry', 1, HOUR_IN_SECONDS); // CREATE failed (permissions, disk): try again in an hour, not on every load.
+				return;
+			}
+		}
 		update_option('mycache_db_version', self::VERSION, true); // Autoloaded: checked on every admin load.
 	}
 
@@ -114,7 +121,33 @@ final class Index {
 		if (did_action('wp') && (is_category() || is_tag() || is_tax())) {
 			$terms[(int) get_queried_object_id()] = true;
 		}
-		return [array_keys(self::$posts), array_keys($terms)];
+		// Terms of the posts shown, so renaming or editing one purges the pages that print it.
+		$posts = array_keys(self::$posts);
+		if (count($posts) <= self::GLOBAL_ABOVE) {
+			$byType = [];
+			foreach ($posts as $id) {
+				$byType[(string) get_post_type($id)][] = $id;
+			}
+			foreach ($byType as $type => $ids) {
+				$taxes = array_filter(get_object_taxonomies($type), 'is_taxonomy_viewable');
+				if (!$taxes) {
+					continue;
+				}
+				update_object_term_cache($ids, $type); // One query for the posts not cached yet.
+				foreach ($ids as $id) {
+					foreach ($taxes as $tax) {
+						$cached = get_object_term_cache($id, $tax);
+						foreach (is_array($cached) ? $cached : [] as $t) {
+							$terms[(int) $t->term_id] = true;
+						}
+					}
+					if (count($terms) >= self::TERMS_MAX) {
+						break 2; // shortcut: terms past the cap are not tagged, so editing one does not purge this page; raise TERMS_MAX if that matters.
+					}
+				}
+			}
+		}
+		return [$posts, array_keys($terms)];
 	}
 
 	public static function reset(): void {
@@ -133,22 +166,22 @@ final class Index {
 		global $wpdb;
 		$hash = sha1((string) $d->dir);
 		$wpdb->query($wpdb->prepare(
-			'INSERT INTO ' . self::table() . ' (path_hash, url, stored_at, hits) VALUES (%s, %s, %s, %d) ON DUPLICATE KEY UPDATE url = VALUES(url), stored_at = VALUES(stored_at), hits = hits + VALUES(hits)',
+			'INSERT INTO ' . self::table() . ' (path_hash, url, stored_at, hits) VALUES (%s, %s, %s, %d) ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id), url = VALUES(url), stored_at = VALUES(stored_at), hits = hits + VALUES(hits)',
 			$hash, $url, gmdate('Y-m-d H:i:s', $storedAt ?: time()), (int) $visit
 		));
-		$id = (int) $wpdb->get_var($wpdb->prepare('SELECT id FROM ' . self::table() . ' WHERE path_hash = %s', $hash));
+		$id = (int) $wpdb->insert_id; // The existing row's id too, via LAST_INSERT_ID(id).
 		if (!$id) {
 			return;
 		}
-		$wpdb->delete(self::tagTable(), ['entry_id' => $id], ['%d']);
+		// Tags add up: variants (mobile, query, cookie) share this row and may show other posts. Purge and prune drop them.
 		$rows = [];
-		if (count($posts) + count($terms) > self::GLOBAL_ABOVE) {
+		if (count($posts) > self::GLOBAL_ABOVE) {
 			$rows[] = $wpdb->prepare('(%d,%s,%d)', $id, 'g', 0);
 		} else {
 			foreach (array_unique($posts) as $p) {
 				$rows[] = $wpdb->prepare('(%d,%s,%d)', $id, 'p', $p);
 			}
-			foreach (array_unique($terms) as $t) {
+			foreach (array_slice(array_unique($terms), 0, self::TERMS_MAX) as $t) {
 				$rows[] = $wpdb->prepare('(%d,%s,%d)', $id, 't', $t);
 			}
 		}

@@ -71,9 +71,6 @@ final class Admin {
 	}
 
 	public static function assets(): void {
-		// Other plugins' promos and nags clutter our screens; they still show everywhere else.
-		remove_all_actions('admin_notices');
-		remove_all_actions('all_admin_notices');
 		add_filter('admin_body_class', static fn(string $c): string => $c . ' mc-screen');
 		add_action('admin_enqueue_scripts', static function (): void {
 			wp_enqueue_style('mycache-admin', plugins_url('assets/admin/admin.css', MYCACHE_FILE), [], self::assetVersion('admin.css'));
@@ -207,7 +204,7 @@ final class Admin {
 		</section>
 
 		<?php if ($st['enabled']) : ?>
-			<?php foreach (Health::blockers() as $warning) : ?>
+			<?php foreach (array_filter([Health::writeFailed(), ...Health::blockers()]) as $warning) : ?>
 				<p class="mc-note is-warn"><?php echo esc_html($warning); ?></p>
 			<?php endforeach; ?>
 		<?php endif; ?>
@@ -463,16 +460,9 @@ final class Admin {
 	}
 
 	private static function tabDatabase(array $s, array $st): void {
+		self::dbSettings($s);
+		self::sectionStart(__('Cleanup', 'mycache'), 'db', __('Counts are live. Cleaning permanently deletes the items, in small batches. Take a backup first.', 'mycache'), 3);
 		?>
-		<form class="mc-form" data-mc-form>
-			<?php
-			self::sectionStart(__('Post revisions', 'mycache'), 'hist', '', 2);
-			self::number('revisions', (int) $s['revisions'], __('Revisions to keep per post', 'mycache'), __('-1 keeps WordPress\'s default (unlimited unless wp-config.php says otherwise). 0 stops saving revisions. Applies to new edits; use the cleanup to remove old ones.', 'mycache'), -1, 100);
-			self::save([]);
-			self::sectionEnd();
-			?>
-		</form>
-		<?php self::sectionStart(__('Cleanup', 'mycache'), 'db', __('Counts are live. Cleaning permanently deletes the items, in small batches. Take a backup first.', 'mycache'), 3); ?>
 		<p class="mc-help"><?php esc_html_e('Always kept: autosaves, Site Editor history (styles, templates, navigation, patterns, Additional CSS) and Elementor Site Settings (global colours and fonts). With a revisions limit set, the newest revisions of each post are kept too.', 'mycache'); ?></p>
 		<ul class="mc-db">
 			<?php foreach (\MyHost\MyCache\Optimize\DbCleanup::counts() as $task => $count) : ?>
@@ -487,13 +477,26 @@ final class Admin {
 		self::sectionEnd();
 	}
 
+	private static function dbSettings(array $s): void {
+		?>
+		<form class="mc-form" data-mc-form>
+			<?php
+			self::sectionStart(__('Post revisions', 'mycache'), 'hist', '', 2);
+			self::number('revisions', (int) $s['revisions'], __('Revisions to keep per post', 'mycache'), __('-1 keeps WordPress\'s default (unlimited unless wp-config.php says otherwise). 0 stops saving revisions. Applies to new edits; use the cleanup to remove old ones.', 'mycache'), -1, 100);
+			self::save([]);
+			self::sectionEnd();
+			?>
+		</form>
+		<?php
+	}
+
 	private static function tabWoo(array $s, array $st): void {
-		$w = \MyHost\MyCache\Integrations\WooCommerce::class;
 		$page = static fn(string $p) => (string) wp_parse_url((string) wc_get_page_permalink($p), PHP_URL_PATH);
+		$geo = Health::geoWarning();
 		$rows = [
 			[true, __('Never cached', 'mycache'), implode('  ', array_filter([$page('cart'), $page('checkout'), $page('myaccount')])) . '  ?add-to-cart  wc-ajax'],
 			[true, __('Visitors with items in the cart', 'mycache'), $s['woo_cart_cache'] ? __('get cached pages; the mini-cart updates in the browser; pages are never saved from their visits', 'mycache') : __('always see live pages', 'mycache')],
-			[!$w::geoBreaksCache(), __('Customer location', 'mycache'), $w::geoBreaksCache() ? __('"Geolocate (with page caching support)" adds ?v= to every link, so pages are never cached. Use "Geolocate" or "Shop base address" instead.', 'mycache') : __('compatible', 'mycache')],
+			[!$geo, __('Customer location', 'mycache'), $geo ?: __('compatible', 'mycache')],
 			[true, __('Orders and stock edits', 'mycache'), __('a stock change refreshes that product\'s page only; selling out or restocking also refreshes the shop, its categories and the home page', 'mycache')],
 			[true, __('Product edits', 'mycache'), __('refresh the product, its categories and tags, the shop page, the home page and every page that shows it', 'mycache')],
 			[true, __('Scheduled sales', 'mycache'), __('pages refresh when a sale starts and when it ends', 'mycache')],
@@ -616,6 +619,7 @@ final class Admin {
 			self::SLUG . '-woocommerce' => static fn() => self::tabWoo($s, $st),
 			self::SLUG . '-preload' => static fn() => self::tabPreload($s, $st),
 			self::SLUG . '-exclusions' => static fn() => self::tabExclusions($s),
+			self::SLUG . '-database' => static fn() => self::dbSettings($s), // Not the cleanup list: its counts are slow queries.
 		];
 		$items = [];
 		foreach ($render as $slug => $fn) {
@@ -850,11 +854,11 @@ final class Admin {
 		}
 		$link = static fn(string $url = '') => wp_nonce_url(admin_url('admin-post.php?action=mycache_purge' . ($url ? '&url=' . rawurlencode($url) : '')), 'mycache_purge');
 		$bar->add_node(['id' => 'mycache', 'title' => '<span class="ab-icon dashicons dashicons-performance" style="margin-top:2px"></span>MyCache', 'href' => admin_url('admin.php?page=' . self::SLUG)]);
-		$bar->add_node(['parent' => 'mycache', 'id' => 'mycache-purge-all', 'title' => __('Purge all', 'mycache'), 'href' => $link()]);
+		$bar->add_node(['parent' => 'mycache', 'id' => 'mycache-purge-all', 'title' => esc_html__('Purge all', 'mycache'), 'href' => $link()]);
 		if (!is_admin()) {
-			$bar->add_node(['parent' => 'mycache', 'id' => 'mycache-purge-page', 'title' => __('Purge this page', 'mycache'), 'href' => $link(set_url_scheme('//' . wp_parse_url(home_url(), PHP_URL_HOST) . strtok(esc_url_raw(wp_unslash((string) ($_SERVER['REQUEST_URI'] ?? '/'))), '?')))]);
+			$bar->add_node(['parent' => 'mycache', 'id' => 'mycache-purge-page', 'title' => esc_html__('Purge this page', 'mycache'), 'href' => $link(set_url_scheme('//' . wp_parse_url(home_url(), PHP_URL_HOST) . strtok(esc_url_raw(wp_unslash((string) ($_SERVER['REQUEST_URI'] ?? '/'))), '?')))]);
 		}
-		$bar->add_node(['parent' => 'mycache', 'id' => 'mycache-settings', 'title' => __('Settings', 'mycache'), 'href' => admin_url('admin.php?page=' . self::SLUG . '-cache')]);
+		$bar->add_node(['parent' => 'mycache', 'id' => 'mycache-settings', 'title' => esc_html__('Settings', 'mycache'), 'href' => admin_url('admin.php?page=' . self::SLUG . '-cache')]);
 	}
 
 	public static function purgeFromBar(): void {

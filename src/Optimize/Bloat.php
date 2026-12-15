@@ -60,7 +60,7 @@ final class Bloat {
 				if (!function_exists('is_woocommerce') || is_woocommerce() || is_cart() || is_checkout() || is_account_page()) {
 					return;
 				}
-				if (is_singular() && self::needsWoo(get_post())) {
+				if ((is_singular() && self::needsWoo(get_post())) || self::wooOutsideContent()) {
 					return; // Product grids on a normal page need the shop styles.
 				}
 				foreach (['woocommerce-general', 'woocommerce-layout', 'woocommerce-smallscreen', 'wc-blocks-style'] as $h) {
@@ -74,17 +74,42 @@ final class Bloat {
 		self::heartbeat($s);
 	}
 
-	/** True when the page shows WooCommerce products: shortcode, block or Elementor Woo widget. */
+	/**
+	 * Woo blocks, shortcodes and Elementor widgets, plus containers that may hold them (synced patterns,
+	 * patterns, Elementor templates and shortcode widgets): when unsure, the shop files stay.
+	 */
+	private const WOO = '~<!-- wp:(?:block |pattern )|' . self::WOO_ITEMS . '~';
+
+	/** Without synced patterns and patterns, for block-theme templates: nearly every template has them. */
+	private const WOO_ITEMS = '<!-- wp:woocommerce/|\[(?:products|product|product_page|product_category|product_categories|add_to_cart|recent_products|sale_products|best_selling_products|top_rated_products|featured_products|elementor-template)\b|"widgetType":"(?:woocommerce-|wc-|template"|shortcode")';
+
+	/** True when the page may show WooCommerce products: shortcode, block or Elementor Woo widget, directly or nested. */
 	public static function needsWoo(?\WP_Post $post): bool {
 		if (!$post) {
 			return false;
 		}
-		$c = (string) $post->post_content;
-		if (str_contains($c, '<!-- wp:woocommerce/') || preg_match('~\[(products|product|product_page|product_category|product_categories|add_to_cart|recent_products|sale_products|best_selling_products|top_rated_products|featured_products)\b~', $c)) {
+		return (bool) preg_match(self::WOO, $post->post_content . "\n" . (string) get_post_meta($post->ID, '_elementor_data', true));
+	}
+
+	/** True when a block-theme template or a widget may show products on any page. */
+	private static function wooOutsideContent(): bool {
+		global $_wp_current_template_content;
+		if (is_string($_wp_current_template_content) && preg_match('~' . self::WOO_ITEMS . '~', $_wp_current_template_content)) {
 			return true;
 		}
-		return str_contains((string) get_post_meta($post->ID, '_elementor_data', true), '"widgetType":"woocommerce-')
-			|| str_contains((string) get_post_meta($post->ID, '_elementor_data', true), '"widgetType":"wc-');
+		foreach ((array) get_option('sidebars_widgets', []) as $area => $ids) { // wp_get_sidebars_widgets() is private.
+			if ('wp_inactive_widgets' !== $area && is_array($ids) && preg_grep('~^woocommerce_~', $ids)) {
+				return true;
+			}
+		}
+		foreach (['widget_block', 'widget_text', 'widget_custom_html'] as $option) {
+			foreach ((array) get_option($option, []) as $w) {
+				if (is_array($w) && preg_match(self::WOO, (string) ($w['content'] ?? '') . "\n" . (string) ($w['text'] ?? ''))) {
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	/** Per-area Heartbeat control: default, slow (60 s) or off. */

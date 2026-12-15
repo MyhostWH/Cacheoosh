@@ -63,10 +63,14 @@ final class RulesBuilder {
 					}
 					if (null !== $token) {
 						$out[] = 'RewriteCond %{HTTP:Accept-Encoding} ' . $token;
+						// A whole token, not refused with q=0 (same rule as Runtime::encoded).
+						$out[] = 'RewriteCond %{HTTP:Accept-Encoding} (^|,)\s*' . $token . '\s*(;\s*q\s*=\s*(1(\.0*)?|0?\.\d*[1-9]\d*))?\s*(,|$) [NC]';
 					}
 					if (!empty($cfg['plugin_file'])) {
 						$out[] = 'RewriteCond "' . $cfg['plugin_file'] . '" -f'; // Plugin deleted by FTP: rules go dead instead of serving stale pages forever.
 					}
+					// Pages saved with security headers (CSP, X-Frame-Options, …) go to PHP, which sends them again (Runtime::savedHeaders).
+					$out[] = 'RewriteCond "' . $cfg['base'] . '/' . $host . '%{REQUEST_URI}' . $slash . 'index' . $deviceSuffix . '.html.h" !-f';
 					$out[] = 'RewriteCond "' . $cfg['base'] . '/' . $host . $file . '" -f';
 					$out[] = 'RewriteRule .* "' . $cfg['base_url'] . '/' . $host . $file . '" [L]';
 				}
@@ -127,6 +131,7 @@ final class RulesBuilder {
 		$out[] = 'Header append Vary "Accept-Encoding"';
 		if ($mobile) {
 			$out[] = 'Header append Vary "User-Agent"'; // Proxies must not hand a phone copy to desktops.
+			$out[] = 'Header append Vary "Sec-CH-UA-Mobile"'; // The client hint decides too (Runtime::isMobile).
 		}
 		$out[] = '</IfModule>';
 		$out[] = '</FilesMatch>';

@@ -7,8 +7,6 @@ declare(strict_types=1);
 
 namespace MyHost\MyCache\Optimize;
 
-// phpcs:disable WordPress.WP.AlternativeFunctions -- Cache files need plain PHP file calls: atomic rename, mtime via touch, return values; WP_Filesystem may be FTP and is not loaded for visitors.
-
 use MyHost\MyCache\Cache\FileStore;
 
 final class AssetStore {
@@ -57,7 +55,7 @@ final class AssetStore {
 		$mtime = @filemtime("$dir/$name.$ext");
 		if (false !== $mtime) {
 			if ($mtime < time() - DAY_IN_SECONDS) {
-				@touch("$dir/$name.$ext"); // Marks it in use, so gc() keeps it.
+				@FileStore::fs()->touch("$dir/$name.$ext"); // Marks it in use, so gc() keeps it.
 			}
 			return self::url("$name.$ext");
 		}
@@ -67,19 +65,33 @@ final class AssetStore {
 		if (is_file($dir . self::FULL)) {
 			return $src;
 		}
-		$code = (string) file_get_contents($file);
-		if ($css) {
-			$min = CssMinifier::rewriteUrls(CssMinifier::minify($code), trailingslashit(dirname((string) wp_parse_url($src, PHP_URL_PATH))));
-			$min = $swap ? Fonts::swap($min) : $min;
-		} else {
-			$min = JsMinifier::risky($code) ? $code : JsMinifier::minify($code); // Risky: finds files next to its own URL.
-		}
-		$saved = strlen($code) - strlen($min);
-		if ($saved < 1024 || $saved < strlen($code) / 10) {
-			FileStore::atomicWrite("$dir/$name.skip", ''); // Not worth it: remember, don't re-read every render.
+		// One render makes the copy; concurrent first renders serve the original meanwhile.
+		$lock = "$dir/$name.lock";
+		$h = (is_dir($dir) || wp_mkdir_p($dir)) ? @fopen($lock, 'x') : false; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- atomic exclusive create; WP_Filesystem has none.
+		if (!$h) {
+			if ((int) @filemtime($lock) < time() - 60) {
+				FileStore::fs()->delete($lock, false, 'f'); // Left by a render that died mid-copy.
+			}
 			return $src;
 		}
-		return FileStore::atomicWrite("$dir/$name.$ext", $min) ? self::url("$name.$ext") : $src;
+		fclose($h); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- pairs with the fopen above.
+		try {
+			$code = (string) file_get_contents($file);
+			if ($css) {
+				$min = CssMinifier::rewriteUrls(CssMinifier::minify($code), trailingslashit(dirname((string) wp_parse_url($src, PHP_URL_PATH))));
+				$min = $swap ? Fonts::swap($min) : $min;
+			} else {
+				$min = JsMinifier::risky($code) ? $code : JsMinifier::minify($code); // Risky: finds files next to its own URL.
+			}
+			$saved = strlen($code) - strlen($min);
+			if ($saved < 1024 || $saved < strlen($code) / 10) {
+				FileStore::atomicWrite("$dir/$name.skip", ''); // Not worth it: remember, don't re-read every render.
+				return $src;
+			}
+			return FileStore::atomicWrite("$dir/$name.$ext", $min) ? self::url("$name.$ext") : $src;
+		} finally {
+			FileStore::fs()->delete($lock, false, 'f');
+		}
 	}
 
 	/** Path of a real .css or .js file on this site that is safe to copy, or null. */
@@ -147,14 +159,14 @@ final class AssetStore {
 		$purged = (int) @filemtime(FileStore::root() . '/.purged');
 		foreach (CssMinifier::unusedCopies($files, $ttl, $purged, time()) as $name) {
 			$bytes -= (int) @filesize("$dir/$name");
-			@unlink("$dir/$name");
+			FileStore::fs()->delete("$dir/$name", false, 'f');
 			unset($files[$name]);
 		}
 		// No purge here: pages still link existing copies, and wiping would only refill (a delete loop).
 		if (count($files) > $maxFiles || $bytes > $maxBytes) {
-			touch($dir . self::FULL);
+			FileStore::fs()->touch($dir . self::FULL);
 		} elseif (is_file($dir . self::FULL)) {
-			unlink($dir . self::FULL);
+			FileStore::fs()->delete($dir . self::FULL, false, 'f');
 		}
 	}
 }

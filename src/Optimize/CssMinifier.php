@@ -10,13 +10,14 @@ namespace MyHost\MyCache\Optimize;
 final class CssMinifier {
 
 	/** Bump when the output changes, so old copies are replaced. */
-	public const VERSION = '1';
+	public const VERSION = '2';
 
 	/** Minified CSS, or the input unchanged when it cannot be parsed safely (unclosed comment or string). */
 	public static function minify(string $css): string {
 		$out = '';
 		$len = strlen($css);
 		$space = false;
+		$drop = [];
 		for ($i = 0; $i < $len; $i++) {
 			$c = $css[$i];
 			if ('/' === $c && '*' === ($css[$i + 1] ?? '')) {
@@ -48,7 +49,7 @@ final class CssMinifier {
 				$i = $j;
 				continue;
 			}
-			if (('u' === $c || 'U' === $c) && 0 === substr_compare($css, 'url(', $i, 4, true) && !preg_match('~[\w-]$~', $out)) {
+			if (('u' === $c || 'U' === $c) && 0 === substr_compare($css, 'url(', $i, 4, true) && ($space || !preg_match('~[\w-]$~', $out))) {
 				$j = $i + 4;
 				while ($j < $len && ctype_space($css[$j])) {
 					$j++;
@@ -79,9 +80,18 @@ final class CssMinifier {
 				$space = false;
 			}
 			if ('}' === $c && str_ends_with($out, ';') && !str_ends_with($out, ': ;')) {
-				$out = substr($out, 0, -1); // Last semicolon in a block.
+				$drop[] = strlen($out) - 1; // Last semicolon in a block: cut at the end, cutting here copies $out every time.
 			}
 			$out .= $c;
+		}
+		if ($drop) {
+			$cut = '';
+			$from = 0;
+			foreach ($drop as $at) {
+				$cut .= substr($out, $from, $at - $from);
+				$from = $at + 1;
+			}
+			$out = $cut . substr($out, $from);
 		}
 		return $out;
 	}
@@ -117,8 +127,42 @@ final class CssMinifier {
 			}
 			return implode('/', $parts);
 		};
-		$css = (string) preg_replace_callback('~url\(\s*(["\']?)([^"\')]*)\1\s*\)~i', static fn($m) => 'url(' . $m[1] . $fix(trim($m[2])) . $m[1] . ')', $css);
-		return (string) preg_replace_callback('~@import\s+(["\'])([^"\']+)\1~i', static fn($m) => '@import ' . $m[1] . $fix($m[2]) . $m[1], $css);
+		return self::urls($css, $fix, false);
+	}
+
+	/** A quoted CSS string (possessive: a 200 KB data URI must not exhaust the regex backtrack limit). */
+	private const STR = '"[^"\\\\\n]*+(?:\\\\.[^"\\\\\n]*+)*+"|\'[^\'\\\\\n]*+(?:\\\\.[^\'\\\\\n]*+)*+\'';
+
+	/**
+	 * Rewrite the addresses in url(), @import and image-set(). Comments, other strings and other
+	 * functions (type(), myurl()) are matched only to be skipped. Inside image-set() ($set) a bare string is an address.
+	 */
+	private static function urls(string $css, \Closure $fix, bool $set): string {
+		$s = self::STR;
+		$addr = static function (string $a) use ($fix): string {
+			$q = $a[0] ?? '';
+			return '"' === $q || "'" === $q ? $q . $fix(trim(substr($a, 1, -1))) . $q : $fix(trim($a));
+		};
+		$out = preg_replace_callback(
+			"~/\\*.*?\\*/|((?:-webkit-)?image-set\\()((?:[^()\"']++|$s|\\([^()]*+\\))*+)\\)|url\\(\\s*+($s|[^\"'()\\s]*+)\\s*+\\)|(@import\\s+)($s)|[\\w-]+\\([^()]*+\\)|$s~is",
+			static function (array $m) use ($fix, $set, $addr): string {
+				if (null !== $m[1]) {
+					return $m[1] . self::urls($m[2], $fix, true) . ')';
+				}
+				if (null !== $m[3]) {
+					return 'url(' . $addr($m[3]) . ')';
+				}
+				if (null !== $m[4]) {
+					return $m[4] . $addr($m[5]);
+				}
+				return $set && ('"' === $m[0][0] || "'" === $m[0][0]) ? $addr($m[0]) : $m[0];
+			},
+			$css,
+			-1,
+			$count,
+			PREG_UNMATCHED_AS_NULL
+		);
+		return $out ?? $css;
 	}
 
 	/**

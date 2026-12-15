@@ -3,10 +3,19 @@ declare(strict_types=1);
 
 namespace MyHost\MyCache\Cache;
 
-// phpcs:disable WordPress.WP.AlternativeFunctions -- Cache files need plain PHP file calls: atomic rename, mtime via touch, return values; WP_Filesystem may be FTP and is not loaded for visitors.
-
 /** Atomic file writes and path-safe deletes under the cache root. */
 final class FileStore {
+
+	/** WordPress's direct file class: the same PHP calls underneath, never FTP (cache files belong to the web server). */
+	public static function fs(): \WP_Filesystem_Direct {
+		static $fs = null;
+		if (null === $fs) {
+			require_once ABSPATH . 'wp-admin/includes/class-wp-filesystem-base.php';
+			require_once ABSPATH . 'wp-admin/includes/class-wp-filesystem-direct.php';
+			$fs = new \WP_Filesystem_Direct(null);
+		}
+		return $fs;
+	}
 
 	public static function root(): string {
 		return WP_CONTENT_DIR . '/cache/mycache';
@@ -35,14 +44,14 @@ final class FileStore {
 		$written = file_put_contents($tmp, $data);
 		umask($mask);
 		if (strlen($data) !== $written) {
-			@unlink($tmp);
+			self::fs()->delete($tmp, false, 'f');
 			return false;
 		}
 		// Keep existing permissions (wp-config.php may be 0600/0400); never loosen them.
 		$perms = is_file($file) ? (fileperms($file) & 0777) : (defined('FS_CHMOD_FILE') ? FS_CHMOD_FILE : 0644);
-		@chmod($tmp, $perms);
-		if (!@rename($tmp, $file)) {
-			@unlink($tmp);
+		self::fs()->chmod($tmp, $perms);
+		if (!@rename($tmp, $file)) { // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- atomic replace: WP_Filesystem::move() deletes the target first.
+			self::fs()->delete($tmp, false, 'f');
 			return false;
 		}
 		return true;
@@ -55,33 +64,54 @@ final class FileStore {
 		return false !== $base && false !== $real && str_starts_with($real . DIRECTORY_SEPARATOR, $base . DIRECTORY_SEPARATOR);
 	}
 
-	/** Store a page plus compressed siblings. $mtime > 0 backdates them (short-lived pages). */
-	public static function storePage(Decision $d, string $html, array $encodings, int $mtime = 0): bool {
+	/**
+	 * Store a page plus compressed siblings. $mtime > 0 backdates them (short-lived pages).
+	 * $headers: security header lines for the drop-in to send again (sidecar .h, written before the page).
+	 */
+	public static function storePage(Decision $d, string $html, array $encodings, int $mtime = 0, string $headers = ''): bool {
 		if (!is_dir($d->dir) && !wp_mkdir_p($d->dir)) {
 			return false;
 		}
 		if (!self::insidePages($d->dir)) {
 			return false;
 		}
+		if ('' !== $headers && !self::atomicWrite($d->path() . '.h', $headers)) {
+			return false; // Never a page without its CSP / frame rules.
+		}
 		$ok = self::atomicWrite($d->path(), $html);
+		if (!$ok && '' !== $headers) {
+			self::drop($d); // The new headers without their page, or an old page under them: neither may stay.
+			return false;
+		}
+		if ($ok && '' === $headers && is_file($d->path() . '.h') && !self::fs()->delete($d->path() . '.h', false, 'f')) { // The old copy's headers no longer apply.
+			self::drop($d); // They could not go: the page must not be served under them.
+			return false;
+		}
 		// A sibling that fails to write must not survive with the old content next to the new page.
 		if ($ok && in_array('gz', $encodings, true) && function_exists('gzencode') && !self::atomicWrite($d->path() . '.gz', (string) gzencode($html, 6))) {
-			@unlink($d->path() . '.gz');
+			self::fs()->delete($d->path() . '.gz', false, 'f');
 		}
 		if ($ok && in_array('br', $encodings, true) && function_exists('brotli_compress') && !self::atomicWrite($d->path() . '.br', (string) brotli_compress($html, 5))) {
-			@unlink($d->path() . '.br');
+			self::fs()->delete($d->path() . '.br', false, 'f');
 		}
 		if ($ok && $mtime > 0) {
-			foreach (['', '.gz', '.br'] as $ext) {
-				is_file($d->path() . $ext) && @touch($d->path() . $ext, $mtime);
+			foreach (['', '.gz', '.br', '.h'] as $ext) {
+				is_file($d->path() . $ext) && @self::fs()->touch($d->path() . $ext, $mtime);
 			}
 		}
 		return $ok;
 	}
 
+	/** Delete one cached page with its compressed copies and header sidecar. */
+	private static function drop(Decision $d): void {
+		foreach (['', '.gz', '.br', '.h'] as $ext) {
+			self::fs()->delete($d->path() . $ext, false, 'f');
+		}
+	}
+
 	/** Delete the cached index files of one directory (not its subdirectories). */
 	public static function purgeDir(string $dir): int {
-		if (!is_dir($dir) && str_starts_with(wp_normalize_path($dir), wp_normalize_path(self::pages()) . '/') && !str_contains($dir, '..')) {
+		if (!is_dir($dir) && str_starts_with(wp_normalize_path($dir), wp_normalize_path(self::pages()) . '/') && !str_contains(wp_normalize_path($dir) . '/', '/../')) { // A ".." segment, not names like "a..b".
 			wp_mkdir_p($dir); // A first render in flight must still see this purge.
 		}
 		if (!is_dir($dir) || !self::insidePages($dir)) {
@@ -89,10 +119,10 @@ final class FileStore {
 		}
 		$n = 0;
 		$dir = rtrim($dir, '/') . '/';
-		@touch($dir . '.purged'); // A render that started before now must not store over this purge (Store::purgedSince).
+		@self::fs()->touch($dir . '.purged'); // A render that started before now must not store over this purge (Store::purgedSince).
 		foreach (scandir($dir) ?: [] as $name) { // Not glob(): paths may hold [ or *.
 			if (str_starts_with($name, 'index') && str_contains($name, '.html')) {
-				$n += (int) @unlink($dir . $name);
+				$n += (int) self::fs()->delete($dir . $name, false, 'f');
 			}
 		}
 		return $n;
@@ -105,16 +135,17 @@ final class FileStore {
 			delete_option('mycache_disk_report'); // Empty now: never "full".
 		}
 		$pages = self::pages();
+		@self::fs()->touch(self::root() . '/.purged'); // Before the rename too: a render storing into the new pages/ must see this purge.
 		if (is_dir($pages)) {
 			$trash = self::root() . '/trash-' . bin2hex(random_bytes(4));
-			if (@rename($pages, $trash)) {
+			if (@rename($pages, $trash)) { // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- atomic replace: WP_Filesystem::move() deletes the target first.
 				self::rmTree($trash, microtime(true) + 5);
 			} else {
 				self::rmTree($pages, microtime(true) + 5); // Rename can fail (Windows: a file is open); never report a purge that did nothing.
 			}
 		}
 		// Minified CSS copies stay (a page rendering right now still links them); gc drops the unused ones.
-		@touch(self::root() . '/.purged');
+		@self::fs()->touch(self::root() . '/.purged');
 	}
 
 	/** Recursive delete with a deadline. Returns false if time ran out. */
@@ -127,8 +158,8 @@ final class FileStore {
 			if (microtime(true) > $deadline) {
 				return false;
 			}
-			$f->isDir() && !$f->isLink() ? @rmdir($f->getPathname()) : @unlink($f->getPathname());
+			$f->isDir() && !$f->isLink() ? self::fs()->rmdir($f->getPathname()) : self::fs()->delete($f->getPathname(), false, 'f');
 		}
-		return @rmdir($dir);
+		return self::fs()->rmdir($dir);
 	}
 }

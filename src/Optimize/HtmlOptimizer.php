@@ -47,12 +47,14 @@ final class HtmlOptimizer {
 		if (!$o['lcp_preload'] && !$o['lazy'] && !$o['yt_facade'] && !$o['delay_js'] && !$o['dimensions'] && !$o['delay_bg_video']) {
 			return $html;
 		}
-		if (false === stripos($html, '</html>') || false === stripos($html, '<body')) {
+		if (false === stripos($html, '</html>') || false === stripos($html, '<body') || false === stripos($html, '</body>')) {
 			return $html;
 		}
 		try {
 			$deps ??= self::registeredDeps();
 			$dims = $o['dimensions'] ? self::attachmentIds($html) : [];
+			// Before WordPress 6.5 inline code is unreadable: kept-handle data and document.write cannot be told apart, so delay nothing.
+			$o['delay_js'] = $o['delay_js'] && method_exists('WP_HTML_Tag_Processor', 'get_modifiable_text') && false !== stripos($html, '<script');
 			$keep = $o['delay_js'] ? self::keptHandles($html, array_merge(self::DELAY_KEEP, $o['delay_exclude']), $deps) : [];
 			[$lcp, $preload] = $o['lcp_preload'] ? self::lcp($html) : [-1, ''];
 			$p = new \WP_HTML_Tag_Processor($html);
@@ -100,7 +102,8 @@ final class HtmlOptimizer {
 				}
 			}
 			$out = $p->get_updated_html();
-			if ('' !== $preload && false !== ($head = stripos($out, '</head>'))) {
+			// The last </head> before <body>: an earlier one can sit inside a head script's string.
+			if ('' !== $preload && false !== ($head = strripos(substr($out, 0, (int) stripos($out, '<body')), '</head>'))) {
 				$out = substr($out, 0, $head) . $preload . substr($out, $head);
 			}
 			if ($delayed) {
@@ -186,7 +189,7 @@ final class HtmlOptimizer {
 		// Same host as the site used: a nocookie embed stays nocookie.
 		$embed = 'https://www.' . $m[1] . '.com/embed/' . $m[2] . '?' . http_build_query($query);
 		// Strip, don't encode: set_attribute() on WP < 6.9 does not double-encode, so &quot; would decode back into the srcdoc.
-		$title = str_replace(['"', "'", '<', '>', '&'], '', (string) ($p->get_attribute('title') ?: 'YouTube video'));
+		$title = str_replace(['"', "'", '<', '>', '&'], '', (string) ($p->get_attribute('title') ?: __('YouTube video', 'mycache')));
 		$doc = '<style>*{padding:0;margin:0;overflow:hidden}html,body{height:100%}img,span{position:absolute;width:100%;top:0;bottom:0;margin:auto}img{height:100%;object-fit:cover}span{height:1.5em;text-align:center;font:48px/1.5 sans-serif;color:#fff;text-shadow:0 0 .5em #000}</style>'
 			. '<a href="' . htmlspecialchars($embed, ENT_QUOTES) . '"><img src="https://i.ytimg.com/vi/' . $m[2] . '/hqdefault.jpg" alt="' . $title . '" loading="lazy"><span>&#9654;</span></a>';
 		$p->set_attribute('srcdoc', $doc);
@@ -237,8 +240,8 @@ final class HtmlOptimizer {
 		if (!in_array($type, self::JS_TYPES, true) || null !== $p->get_attribute('data-no-delay') || null !== $p->get_attribute('nomodule')) {
 			return false; // nomodule never loads in modern browsers, so the loader would wait for it forever.
 		}
-		if (null === $p->get_attribute('src') && method_exists($p, 'get_modifiable_text') && str_contains((string) $p->get_modifiable_text(), 'document.write')) {
-			return false; // Replayed after the page closed, document.write would blank it.
+		if (null === $p->get_attribute('src') && ('module' === $type || str_contains((string) $p->get_modifiable_text(), 'document.write'))) {
+			return false; // Replayed after the page closed, document.write would blank it. An inline module gives no load event to wait for.
 		}
 		$id = (string) $p->get_attribute('id');
 		$src = (string) $p->get_attribute('src');
@@ -246,7 +249,7 @@ final class HtmlOptimizer {
 			if (isset($keep[$m[1]])) {
 				return false; // The script, or the inline data it needs, belongs to a kept handle.
 			}
-		} elseif (self::matches($id . ' ' . $src . ' ' . ('' === $src && method_exists($p, 'get_modifiable_text') ? substr((string) $p->get_modifiable_text(), 0, 500) : ''), $keywords)) {
+		} elseif (self::matches($id . ' ' . $src . ' ' . ('' === $src ? substr((string) $p->get_modifiable_text(), 0, 500) : ''), $keywords)) {
 			return false;
 		}
 		if ('' !== $type) {
@@ -272,7 +275,7 @@ final class HtmlOptimizer {
 			return $html;
 		}
 		$js = trim((string) file_get_contents(dirname(__DIR__, 2) . '/assets/front/delay.js'));
-		$tag = '<script id="mycache-delay" data-timeout="' . max(0, $timeout) . '">' . $js . '</script>';
+		$tag = wp_get_inline_script_tag($js, ['id' => 'mycache-delay', 'data-timeout' => (string) max(0, $timeout)]);
 		return substr($html, 0, $pos) . $tag . substr($html, $pos);
 	}
 
@@ -299,7 +302,7 @@ final class HtmlOptimizer {
 			return $html;
 		}
 		$js = trim((string) file_get_contents(dirname(__DIR__, 2) . '/assets/front/' . $file));
-		return substr($html, 0, $pos) . '<script id="' . $id . '" data-no-delay>' . $js . '</script>' . substr($html, $pos);
+		return substr($html, 0, $pos) . wp_get_inline_script_tag($js, ['id' => $id, 'data-no-delay' => true]) . substr($html, $pos);
 	}
 
 	/** @return array<string,list<string>> */

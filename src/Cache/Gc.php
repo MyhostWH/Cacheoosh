@@ -39,7 +39,12 @@ final class Gc {
 		$visitFile = static function (\SplFileInfo $f) use (&$dirs, &$nonEmpty, &$report, $now, $expire, $ttl, $ttlShort): void {
 			$path = $f->getPathname();
 			$name = $f->getFilename();
-			$mtime = $f->getMTime();
+			try {
+				$mtime = $f->getMTime();
+				$size = str_starts_with($name, 'index') ? $f->getSize() : 0;
+			} catch (\RuntimeException $e) {
+				return; // Deleted mid-walk (a purge or another GC pass): nothing to count.
+			}
 			if (str_starts_with($name, '.tmp-') || '.purged' === $name) {
 				// Temp files of failed writes; purge markers once no render from before the purge can still be running.
 				if ($mtime < $now - 3600 && @unlink($path)) {
@@ -55,7 +60,7 @@ final class Gc {
 				$fresh = $mtime > $now - self::MIN_AGE || ($back && $mtime <= $now - $back && $mtime > $now - $back - self::MIN_AGE);
 				$dir = $f->getPath();
 				$d = $dirs[$dir] ?? ['mtime' => 0, 'files' => 0, 'bytes' => 0, 'fresh' => false];
-				$dirs[$dir] = ['mtime' => max($d['mtime'], $mtime), 'files' => $d['files'] + 1, 'bytes' => $d['bytes'] + $f->getSize(), 'fresh' => $d['fresh'] || $fresh];
+				$dirs[$dir] = ['mtime' => max($d['mtime'], $mtime), 'files' => $d['files'] + 1, 'bytes' => $d['bytes'] + $size, 'fresh' => $d['fresh'] || $fresh];
 			}
 			$nonEmpty[$f->getPath()] = true;
 		};

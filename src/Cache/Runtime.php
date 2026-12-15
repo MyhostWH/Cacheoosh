@@ -25,6 +25,9 @@ final class Runtime {
 
 	public const MOBILE_UA = 'Mobile|Android|Silk/|Kindle|BlackBerry|Opera Mini|Opera Mobi';
 
+	/** Response headers Store saves next to a page (index….html.h) and serve() sends again, lowercase. */
+	public const SECURITY_HEADERS = ['content-security-policy', 'x-frame-options', 'referrer-policy', 'permissions-policy', 'strict-transport-security', 'x-content-type-options'];
+
 	/** @param array<string,mixed> $cfg */
 	public function __construct(private readonly array $cfg) {}
 
@@ -95,9 +98,10 @@ final class Runtime {
 			return new Decision('path');
 		}
 
+		// PHP turns "." and " " in cookie names into "_": compare the same way.
+		$bypass = array_map(static fn($p) => strtr((string) $p, '. ', '__'), $c['bypass_cookies']);
 		foreach (array_keys($cookies) as $name) {
-			// PHP turns "." and " " in cookie names into "_": compare the same way.
-			if ($this->hasPrefix((string) $name, array_map(static fn($p) => strtr((string) $p, '. ', '__'), $c['bypass_cookies']))) {
+			if ($this->hasPrefix((string) $name, $bypass)) {
 				return new Decision('cookie');
 			}
 		}
@@ -133,13 +137,14 @@ final class Runtime {
 		}
 
 		foreach ($c['variant_cookies'] as $name => $allowed) {
-			if (!isset($cookies[$name])) {
+			$value = $cookies[strtr((string) $name, '. ', '__')] ?? null; // PHP's mangled name, like the bypass check.
+			if (null === $value) {
 				continue;
 			}
-			if (!in_array($cookies[$name], $allowed, true)) {
+			if (!in_array($value, $allowed, true)) {
 				return new Decision('variant'); // Never counted, never stored.
 			}
-			$suffix .= '-' . $name . '-' . $cookies[$name];
+			$suffix .= '-' . $name . '-' . $value;
 		}
 
 		return new Decision('', $c['base'] . '/' . $host . $path, 'index' . $suffix . '.html');
@@ -156,23 +161,36 @@ final class Runtime {
 			return false;
 		}
 		[$send, $encoding] = self::encoded($file, $server);
-		$size = (int) filesize($send);
-		$etag = '"' . dechex(crc32($mtime . '-' . $size . $encoding)) . '"';
+		// Open before any header: a purge landing now must not leave a 200 with an empty body.
+		$fh = @fopen($send, 'rb');
+		if (false === $fh) {
+			return false;
+		}
+		$size = (int) (fstat($fh)['size'] ?? 0);
+		// Head and tail bytes too: a re-store of the same length in the same second must change the tag.
+		$head = (string) fread($fh, 4096);
+		fseek($fh, max(0, $size - 4096));
+		$etag = '"' . dechex(crc32($mtime . '-' . $size . $encoding . $head . fread($fh, 4096))) . '"';
+		rewind($fh);
 
 		header('Content-Type: text/html; charset=UTF-8');
 		header('Cache-Control: no-cache');
 		header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $mtime) . ' GMT');
 		header('ETag: ' . $etag);
-		header('Vary: Accept-Encoding' . ($this->cfg['mobile'] ? ', User-Agent' : ''));
+		header('Vary: Accept-Encoding' . ($this->cfg['mobile'] ? ', User-Agent, Sec-CH-UA-Mobile' : ''));
 		header('X-LiteSpeed-Cache-Control: no-cache');
 		if ($this->cfg['debug']) {
 			header('X-MyCache-Cache: HIT-FAST');
+		}
+		foreach (self::savedHeaders($file) as $h) {
+			header($h, false); // Two saved lines with one name (two CSPs) both go out.
 		}
 
 		$inm = $server['HTTP_IF_NONE_MATCH'] ?? null;
 		$ims = $server['HTTP_IF_MODIFIED_SINCE'] ?? null;
 		if ((null !== $inm && self::etagMatches($inm, $etag)) || (null === $inm && null !== $ims && strtotime($ims) >= $mtime)) {
 			http_response_code(304);
+			fclose($fh);
 			return true;
 		}
 		if ('' !== $encoding) {
@@ -180,9 +198,26 @@ final class Runtime {
 		}
 		header('Content-Length: ' . $size);
 		if ('HEAD' !== ($server['REQUEST_METHOD'] ?? '')) {
-			readfile($send);
+			fpassthru($fh);
 		}
+		fclose($fh);
 		return true;
+	}
+
+	/** Security headers saved with the page (sidecar $file.h), re-checked against the allowlist. @return list<string> */
+	public static function savedHeaders(string $file): array {
+		$out = [];
+		foreach (@file($file . '.h', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $h) {
+			if (!preg_match('~[\r\n]~', $h) && in_array(strtolower(trim((string) strstr($h, ':', true))), self::SECURITY_HEADERS, true)) {
+				$out[] = $h;
+			}
+		}
+		return $out;
+	}
+
+	/** True unless the zlib.output_compression ini value means off: it may be a buffer size such as "4096". */
+	public static function zlibOn(string $ini): bool {
+		return !in_array(strtolower(trim($ini)), ['', '0', 'off'], true);
 	}
 
 	/**
@@ -192,7 +227,7 @@ final class Runtime {
 	 */
 	public static function encoded(string $file, array $server): array {
 		$accept = strtolower((string) ($server['HTTP_ACCEPT_ENCODING'] ?? ''));
-		if ('' === $accept || filter_var(ini_get('zlib.output_compression'), FILTER_VALIDATE_BOOLEAN)) {
+		if ('' === $accept || self::zlibOn((string) ini_get('zlib.output_compression'))) {
 			return [$file, ''];
 		}
 		foreach (['br' => '.br', 'gzip' => '.gz'] as $enc => $ext) {
@@ -211,9 +246,10 @@ final class Runtime {
 		return (bool) preg_match('~' . self::MOBILE_UA . '~', (string) ($server['HTTP_USER_AGENT'] ?? ''));
 	}
 
+	/** Like WordPress's is_ssl(): HTTPS is 'on' or '1' (plus the trusted proxy header). */
 	private function isHttps(array $server): bool {
 		$https = strtolower((string) ($server['HTTPS'] ?? ''));
-		if ('' !== $https && 'off' !== $https) {
+		if ('on' === $https || '1' === $https) {
 			return true;
 		}
 		return $this->cfg['trust_proxy'] && 'https' === strtolower((string) ($server['HTTP_X_FORWARDED_PROTO'] ?? ''));

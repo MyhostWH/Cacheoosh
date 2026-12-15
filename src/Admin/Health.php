@@ -21,11 +21,14 @@ final class Health {
 	/** @return array<string,mixed> */
 	public static function cache(): array {
 		$problem = '';
+		$fix = __('Turn the cache off and on again in MyCache to repair it.', 'mycache');
 		if (!Settings::get('enabled')) {
 			return self::result('mycache_cache', 'recommended', __('MyCache page cache is off', 'mycache'), __('Turn it on in MyCache to serve pages faster.', 'mycache'));
 		}
 		if (defined('LSCWP_V')) {
 			$problem = __('LiteSpeed Cache is active. Only one page cache may run; MyCache is not serving pages.', 'mycache');
+		} elseif ('' !== self::writeFailed()) {
+			[$problem, $fix] = [self::writeFailed(), '']; // Turning it off would delete the pages kept for the retry.
 		} elseif (!Installer::isOurDropin()) {
 			$problem = __('wp-content/advanced-cache.php is missing or belongs to another plugin.', 'mycache');
 		} elseif (!defined('WP_CACHE') || !WP_CACHE) {
@@ -37,7 +40,14 @@ final class Health {
 		}
 		return '' === $problem
 			? self::result('mycache_cache', 'good', __('MyCache page cache is working', 'mycache'), __('Pages are stored and served from the cache.', 'mycache'))
-			: self::result('mycache_cache', 'critical', __('MyCache page cache is on but not working', 'mycache'), $problem . ' ' . __('Turn the cache off and on again in MyCache to repair it.', 'mycache'));
+			: self::result('mycache_cache', 'critical', __('MyCache page cache is on but not working', 'mycache'), trim($problem . ' ' . $fix));
+	}
+
+	/** On, but the drop-in is gone and a retry is due: Installer::enable() could not write the config and stopped serving. '' otherwise. */
+	public static function writeFailed(): string {
+		return Settings::get('enabled') && !is_file(WP_CONTENT_DIR . '/advanced-cache.php') && \MyHost\MyCache\Plugin::configStale()
+			? __('MyCache could not write its configuration files, so it is not serving cached pages. Check that wp-content is writable. MyCache tries again on the next admin page load.', 'mycache')
+			: '';
 	}
 
 	/**
@@ -49,10 +59,22 @@ final class Health {
 		if (!$out && '' !== \MyHost\MyCache\Integrations\Multilingual::bypass('')) {
 			$out[] = __('Your currency switcher keeps the currency in a way MyCache cannot cache safely, so pages are not stored. See MyCache → WooCommerce.', 'mycache');
 		}
-		if (\MyHost\MyCache\Integrations\WooCommerce::geoBreaksCache()) {
-			$out[] = __('WooCommerce "Geolocate (with page caching support)" adds ?v= to every link, so pages are never cached. Use "Geolocate" or "Shop base address" instead.', 'mycache');
+		$geo = self::geoWarning();
+		if ('' !== $geo) {
+			$out[] = $geo;
 		}
 		return $out;
+	}
+
+	/** Both WooCommerce geolocation modes stop caching: '' when neither is set. */
+	public static function geoWarning(): string {
+		if (\MyHost\MyCache\Integrations\WooCommerce::geoBreaksCache()) {
+			return __('WooCommerce "Geolocate (with page caching support)" adds ?v= to every link, so pages are never cached. Set Customer location to "Shop base address" instead.', 'mycache');
+		}
+		if (\MyHost\MyCache\Integrations\WooCommerce::geoBlocksStore()) {
+			return __('WooCommerce "Geolocate" shows each visitor prices for their own country, so MyCache does not store pages. Set Customer location to "Shop base address" to use the cache.', 'mycache');
+		}
+		return '';
 	}
 
 	/** Expiry on the .htaccess path and the disk cap both depend on the hourly cleanup running. @return array<string,mixed> */
@@ -63,6 +85,7 @@ final class Health {
 		$next = wp_next_scheduled('mycache_gc');
 		if (false === $next) {
 			Installer::schedule();
+			$next = wp_next_scheduled('mycache_gc'); // Judge the repaired schedule, not the missing one.
 		}
 		$ran = get_option('mycache_gc_ran'); // Every pass, finished or not (Preload::gc).
 		return 'good' === self::cronStatus(false === $ran ? false : (int) $ran, $next, time())

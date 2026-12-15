@@ -13,10 +13,12 @@ namespace MyHost\MyCache\Integrations;
  * transient, PHP session) cannot be told from the request, so caching fails closed.
  *
  * Verified from source: Polylang (installed), CURCY free (wmc_current_currency), WOOCS free
- * (storage modes, woocs_current_currency), WCML (WooCommerce session by default: the session
- * cookie already bypasses), TranslatePress and Weglot (no cookies). From docs only: WPML cookie names.
+ * (storage modes, woocs_current_currency), WCML (WooCommerce session by default: its cookie is
+ * made a bypass cookie, even with woo_cart_cache), TranslatePress and Weglot (no cookies). From docs only: WPML cookie names.
  */
 final class Multilingual {
+
+	public const RATE_HOOK = 'mycache_rate_purge';
 
 	public static function register(): void {
 		add_filter('mycache_related_posts', [self::class, 'translations'], 10, 2);
@@ -26,7 +28,37 @@ final class Multilingual {
 		add_filter('mycache_include_query', [self::class, 'includeQuery']);
 		add_filter('mycache_store_bypass', [self::class, 'bypass']);
 		add_filter('mycache_bypass_cookies', [self::class, 'bypassCookies']);
+		// Exchange rates are not in the drop-in config: a rate-only edit must purge on its own.
+		foreach (['woocs', 'woo_multi_currency_params'] as $option) {
+			add_action('update_option_' . $option, [self::class, 'onRates'], 10, 2);
+			add_action('add_option_' . $option, [\MyHost\MyCache\Cache\Purger::class, 'all']);
+		}
+		add_action(self::RATE_HOOK, [self::class, 'purgeRates']);
 		// Currency lists and modes are part of the drop-in config: Plugin::syncConfig() rewrites it on the next admin load.
+	}
+
+	/**
+	 * WOOCS and CURCY can update exchange rates by cron, every few minutes: purging on each update would
+	 * keep the cache empty. So rate changes purge at most once an hour. A change within an hour of the
+	 * last such purge waits for one purge at the end of that hour: until then, cached pages may show
+	 * prices from the old rates (up to an hour stale). Settings edits in these plugins are throttled the same way.
+	 */
+	public static function onRates(mixed $old, mixed $new): void {
+		if ($old == $new) { // phpcs:ignore Universal.Operators.StrictComparisons -- on purpose: WOOCS's cron saves the admin's rate "0.9" as 0.9, same prices.
+			return;
+		}
+		$last = (int) get_transient(self::RATE_HOOK);
+		if (!$last) {
+			self::purgeRates();
+		} elseif (!wp_next_scheduled(self::RATE_HOOK)) {
+			wp_schedule_single_event($last + HOUR_IN_SECONDS, self::RATE_HOOK);
+		}
+	}
+
+	public static function purgeRates(): void {
+		set_transient(self::RATE_HOOK, time(), HOUR_IN_SECONDS);
+		wp_clear_scheduled_hook(self::RATE_HOOK); // Cron may run late, after a rate update already purged.
+		\MyHost\MyCache\Cache\Purger::all();
 	}
 
 	/**
@@ -112,6 +144,11 @@ final class Multilingual {
 		if (defined('YITH_WCMCS_VERSION')) {
 			$cookies[] = 'yith_wcmcs_currency';
 		}
+		// WCML keeps a switched currency in the WooCommerce session: with woo_cart_cache that cookie
+		// would no longer bypass, and the visitor would get the default currency's page.
+		if (function_exists('wcml_is_multi_currency_on') && wcml_is_multi_currency_on()) {
+			$cookies[] = 'wp_woocommerce_session_';
+		}
 		return $cookies;
 	}
 
@@ -138,7 +175,7 @@ final class Multilingual {
 	}
 
 	/**
-	 * WCML keeps a switched currency in the WooCommerce session (its cookie bypasses). "By language"
+	 * WCML keeps a switched currency in the WooCommerce session (its cookie bypasses: bypassCookies). "By language"
 	 * takes the first currency from the URL's language: safe. "By location" uses geo-IP: a no-cookie
 	 * page could carry a visitor's local prices, so nothing is stored. Unknown mode counts as unsafe.
 	 */
