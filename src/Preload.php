@@ -123,55 +123,103 @@ final class Preload {
 		];
 	}
 
-	public static function run(): void {
+	/**
+	 * One tick of the queue. The result says what happened, for "Preload now" and WP-CLI; cron ignores it.
+	 * @return array{state:string, warmed:int, fresh:int, left:int, paused:string}
+	 *   state: 'off', 'paused', 'full', 'busy' (another runner holds the lock) or 'ran'.
+	 */
+	public static function run(): array {
+		$result = static fn(string $state, array $more = []): array => $more + ['state' => $state, 'warmed' => 0, 'fresh' => 0, 'left' => self::count(), 'paused' => (string) get_transient('mycache_preload_pause')];
 		if (!Settings::get('enabled') || !Settings::get('preload')) {
 			delete_option(self::QUEUE); // Switched off: what was queued before must not keep fetching.
-			return;
+			return $result('off');
 		}
 		if (get_transient('mycache_preload_pause')) {
 			wp_schedule_single_event(time() + 600, self::HOOK);
-			return;
+			return $result('paused');
 		}
 		if (self::nearCap()) {
 			// Warming more pages would only push older ones out: retry after the next cleanup.
 			wp_schedule_single_event(time() + HOUR_IN_SECONDS, self::HOOK);
-			return;
+			return $result('full');
 		}
 		// One runner at a time (cron, "Preload now", WP-CLI): keeps the 2-worker promise. Stale after 2 min.
 		if (!add_option(self::LOCK, time(), '', false)) {
 			if ((int) get_option(self::LOCK) > time() - 120) {
 				wp_schedule_single_event(time() + 60, self::HOOK);
-				return;
+				return $result('busy');
 			}
 			update_option(self::LOCK, time(), false);
 		}
 		try {
-			self::work();
+			return $result('ran', self::work());
 		} finally {
 			delete_option(self::LOCK);
 		}
 	}
 
-	private static function work(): void {
+	/** What run() did, in words for the admin and WP-CLI. @param array{state:string, warmed:int, fresh:int, left:int, paused:string} $r */
+	public static function summary(array $r): string {
+		switch ($r['state']) {
+			case 'off':
+				return __('Preload is off. Turn it on in the Preload settings.', 'mycache');
+			case 'paused':
+				/* translators: %s: error message or HTTP status code */
+				return sprintf(__('Preload is paused and retries by itself: %s.', 'mycache'), $r['paused']);
+			case 'full':
+				return __('The cache is nearly full, so preload waits for the next cleanup instead of pushing out older pages.', 'mycache');
+			case 'busy':
+				return __('Preload is already running. Its progress shows in the queue.', 'mycache');
+		}
+		if ('' !== $r['paused']) {
+			/* translators: %s: error message or HTTP status code */
+			return sprintf(__('Preload stopped and retries by itself: %s.', 'mycache'), $r['paused']);
+		}
+		if (0 === $r['warmed'] && 0 === $r['left']) {
+			return __('Nothing to preload: every page in the list is already cached and fresh.', 'mycache');
+		}
+		/* translators: 1: pages fetched now, 2: pages still waiting */
+		$msg = sprintf(__('%1$d pages preloaded now, %2$d waiting.', 'mycache'), $r['warmed'], $r['left']);
+		if ($r['fresh']) {
+			/* translators: %d: pages skipped because they are already cached */
+			$msg .= ' ' . sprintf(__('%d already cached and fresh.', 'mycache'), $r['fresh']);
+		}
+		if ($r['left']) {
+			$msg .= ' ' . __('The rest continues in the background.', 'mycache');
+		}
+		return $msg;
+	}
+
+	/** @return array{warmed:int, fresh:int, left:int, paused:string} */
+	private static function work(): array {
 		$orig = (array) get_option(self::QUEUE, []);
 		$queue = $orig;
 		$cfg = Plugin::runtimeConfig();
 		$rt = new Runtime($cfg);
 		$done = 0;
 		$warmed = 0;
+		$fresh = 0;
+		$paused = '';
 		$started = microtime(true);
 		$top = $cfg['mobile'] ? array_flip(array_merge([home_url('/')], \MyHost\MyCache\Cache\Index::popular(self::MOBILE_TOP))) : [];
 
 		$rate = max(1, (int) Settings::get('preload_rate'));
 		$key = self::refreshKey();
-		$fetch = static function (string $url, bool $mobile) use ($key): string {
-			$res = wp_remote_get($url, [
+		// Straight to this server, not through a CDN that may block or challenge the fetch (Loopback).
+		$direct = \MyHost\MyCache\Serve\Loopback::directAddress(home_url('/'));
+		$fetch = static function (string $url, bool $mobile) use ($key, &$direct): string {
+			$args = [
 				'timeout' => 30,
 				'redirection' => 0,
 				'limit_response_size' => 4096,
 				'headers' => ['Accept-Encoding' => 'identity', 'X-MyCache-Refresh' => $key],
 				'user-agent' => 'MyCache-Preload/' . MYCACHE_VERSION . ($mobile ? ' Mobile' : ''),
-			]);
+			];
+			$res = \MyHost\MyCache\Serve\Loopback::get($url, $args, $direct);
+			if (null !== $direct && \MyHost\MyCache\Serve\Loopback::unreachable($res)) {
+				$direct = null; // This server does not answer on its own address: the public one for the rest of the run.
+				$res = \MyHost\MyCache\Serve\Loopback::get($url, $args, null);
+			}
 			return self::pauseReason($res);
 		};
 		while ($queue && $done < $rate && microtime(true) - $started < 20) {
@@ -183,6 +231,9 @@ final class Preload {
 			if (isset($top[$url]) && !self::isFresh($rt, $url, (int) $cfg['ttl'], true)) {
 				$jobs[] = true;
 			}
+			if (!$jobs) {
+				$fresh++; // Already saved and fresh (or not cacheable): nothing to fetch.
+			}
 			foreach ($jobs as $mobile) {
 				$done++;
 				$reason = $fetch($url, $mobile);
@@ -192,6 +243,7 @@ final class Preload {
 					set_transient('mycache_preload_pause', $reason, self::pauseFor($strikes));
 					update_option(self::STRIKES, $strikes + 1, false);
 					array_unshift($queue, $url);
+					$paused = $reason;
 					break 2;
 				}
 				delete_option(self::STRIKES);
@@ -210,6 +262,7 @@ final class Preload {
 		if ($queue) {
 			wp_schedule_single_event(time() + 60, self::HOOK); // One tick a minute: "pages per minute" holds.
 		}
+		return ['warmed' => $warmed, 'fresh' => $fresh, 'left' => count($queue), 'paused' => $paused];
 	}
 
 	/** What is left of this run's queue plus what others added to the stored queue meanwhile. @return list<string> */
@@ -269,7 +322,8 @@ final class Preload {
 	}
 
 	/** Hourly GC: expired files, abandoned trash dirs and temp files; evicts oldest pages over the caps (never everything). */
-	public static function gc(): void {
+	/** @return bool Whether this pass finished and saved a full count. */
+	public static function gc(): bool {
 		update_option('mycache_gc_ran', time(), false); // For the Site Health cron check, even if this pass can't finish.
 		$cfg = Plugin::runtimeConfig();
 		\MyHost\MyCache\Cache\Index::prune((int) $cfg['ttl']);
@@ -290,7 +344,7 @@ final class Preload {
 			update_option('mycache_gc_cursor', $report['cursor'], false); // Next pass continues the walk there.
 		}
 		if (!$report['complete'] && is_array(get_option('mycache_disk_report'))) {
-			return; // Time ran out mid-scan: partial counts would mislead; keep the last full report.
+			return false; // Time ran out mid-scan: partial counts would mislead; keep the last full report.
 		}
 		$report['full'] = $report['complete'] && \MyHost\MyCache\Cache\Gc::isFull($report, self::maxFiles(), self::maxBytes());
 		$report['churn'] = \MyHost\MyCache\Cache\Gc::churn((array) get_option('mycache_disk_report', []), $report);
@@ -298,6 +352,7 @@ final class Preload {
 		if (Settings::get('preload_refresh')) {
 			self::enqueue(\MyHost\MyCache\Cache\Index::dueForRefresh((int) Plugin::runtimeConfig()['ttl'], self::REFRESH_WINDOW, 100));
 		}
+		return (bool) $report['complete'];
 	}
 
 	/** Last report at 80% of a cap or more (or full). */

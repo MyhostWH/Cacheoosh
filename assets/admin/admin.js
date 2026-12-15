@@ -39,7 +39,17 @@
 	};
 
 	// Server-rendered status stays the single source of truth: reload after state changes.
-	const reloadSoon = () => setTimeout(() => location.reload(), 1200);
+	// The message rides along in sessionStorage, so the reload does not wipe it before it is read.
+	const reloadSoon = () => {
+		if (toast.classList.contains('is-show') && !toast.classList.contains('is-bad')) {
+			try { sessionStorage.setItem('mcToast', toast.textContent); } catch (e) {}
+		}
+		setTimeout(() => location.reload(), 1200);
+	};
+	try {
+		const kept = sessionStorage.getItem('mcToast');
+		if (kept) (sessionStorage.removeItem('mcToast'), show([kept], true));
+	} catch (e) {}
 	const formData = (form) => {
 		const data = {};
 		for (const el of form.elements) {
@@ -498,8 +508,16 @@
 		const btn = e.target.closest('[data-mc]');
 		if (btn) {
 			const action = btn.dataset.mc;
-			if (cfg.confirm[action] && !confirm(cfg.confirm[action])) return;
-			if (await call(action)) reloadSoon();
+			if (btn.disabled || (cfg.confirm[action] && !confirm(cfg.confirm[action]))) return;
+			// Preload and counting can take up to ~20 s on the server: show that something is happening.
+			btn.disabled = true;
+			btn.classList.add('is-busy');
+			btn.setAttribute('aria-busy', 'true');
+			const r = await call(action);
+			if (r) return reloadSoon();
+			btn.disabled = false;
+			btn.classList.remove('is-busy');
+			btn.removeAttribute('aria-busy');
 			return;
 		}
 		const clean = e.target.closest('[data-mc-clean]');

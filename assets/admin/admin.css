@@ -45,6 +45,9 @@
 .mc-btn-lg{height:52px;padding:0 28px;font-size:16px}
 .mc-btn.is-done{background:var(--ok);color:#fff}
 .mc-btn[disabled]{opacity:.4;pointer-events:none}
+.mc-btn.is-busy{opacity:.75;cursor:progress;animation:mc-busy 1s ease-in-out infinite}
+@keyframes mc-busy{50%{opacity:.4}}
+@media (prefers-reduced-motion:reduce){.mc-btn.is-busy{animation:none}}
 .mc-btn .mc-spin{animation:mc-spin .8s linear infinite}
 .mc-rip{position:absolute;border-radius:50%;background:#fff6;transform:scale(0);animation:mc-rip .6s ease-out forwards;pointer-events:none}
 @keyframes mc-rip{to{transform:scale(4);opacity:0}}

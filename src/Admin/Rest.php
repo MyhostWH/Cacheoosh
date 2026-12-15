@@ -58,9 +58,10 @@ final class Rest {
 			return rest_ensure_response($res);
 		});
 		$route('/preload', 'POST', static function () {
+			delete_transient('mycache_preload_pause'); // Asked for now: try again, even if an earlier failure paused it.
 			Preload::enqueue(Preload::defaultUrls(), true);
-			Preload::run();
-			return rest_ensure_response(['ok' => true, 'messages' => [__('Preload started. It continues in the background.', 'mycache')]]);
+			$r = Preload::run();
+			return rest_ensure_response(['ok' => 'ran' === $r['state'] && '' === $r['paused'], 'messages' => [Preload::summary($r)], 'preload' => $r]);
 		});
 		$route('/gc', 'POST', static function () {
 			Preload::gc();
@@ -96,8 +97,8 @@ final class Rest {
 			]);
 		});
 		$route('/refresh', 'POST', static function () {
-			Preload::gc(); // The hourly cleanup, now: it also measures the cache.
-			return rest_ensure_response(['ok' => true, 'messages' => [__('Counts updated.', 'mycache')]]);
+			$full = Preload::gc(); // The hourly cleanup, now: it also measures the cache.
+			return rest_ensure_response(['ok' => true, 'messages' => [$full ? __('Counts updated.', 'mycache') : __('The cache is too large to count in one go. The counts shown are from the last full count; the next cleanup continues counting.', 'mycache')]]);
 		});
 		$route('/settings', 'POST', [self::class, 'saveSettings']);
 		// Deletes everything: never widened by the mycache_capability filter.

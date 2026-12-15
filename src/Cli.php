@@ -81,8 +81,9 @@ final class Cli {
 	/** Queue the key pages and warm them now. */
 	public function preload(): void {
 		Preload::enqueue(Preload::defaultUrls(), true);
-		Preload::run();
-		\WP_CLI::success(sprintf('Preload ran. %d URLs left in the queue.', Preload::count()));
+		delete_transient('mycache_preload_pause');
+		$r = Preload::run();
+		'ran' === $r['state'] && '' === $r['paused'] ? \WP_CLI::success(Preload::summary($r)) : \WP_CLI::warning(Preload::summary($r));
 	}
 
 	/** Turn the page cache on (writes the drop-in, config and rules). */
