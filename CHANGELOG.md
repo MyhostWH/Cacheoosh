@@ -2,6 +2,10 @@
 
 All notable changes to MyCache. Versions follow [semantic versioning](https://semver.org/).
 
+## 0.2.6 - 2026-12-15
+
+- Background videos wait for a real touch, wheel, click, key or mouse move. A scroll made by the page, the browser or a speed-test tool no longer starts them.
+
 ## 0.2.5 - 2026-12-15
 
 - New option "Elementor background videos after first interaction" (Optimize → Images and media). Background videos start after the visitor first scrolls, taps or moves the mouse, instead of loading during page load.
