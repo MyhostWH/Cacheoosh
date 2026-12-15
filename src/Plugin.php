@@ -22,6 +22,7 @@ final class Plugin {
 		}
 		add_action(Preload::HOOK, [Preload::class, 'run']);
 		add_action('mycache_gc', [Preload::class, 'gc']);
+		add_action(Serve\Installer::RECHECK_HOOK, [Serve\Installer::class, 'recheck']);
 
 		Optimize\Optimizer::register();
 		Admin\Health::register(); // Also used by the weekly Site Health cron, not only wp-admin.

@@ -407,5 +407,6 @@ It cannot be undone.' => 'גיביתם את מסד הנתונים?
 
 פעולה זו מוחקת לצמיתות: %s.
 אי אפשר לבטל אותה.',
+		'TURBO rules are written, but LiteSpeed has not loaded them yet (this can take a few minutes). Pages are served by the PHP drop-in meanwhile; MyCache checks again and switches to TURBO by itself.' => 'כללי TURBO נכתבו, אך LiteSpeed עדיין לא טען אותם (זה עשוי לקחת כמה דקות). בינתיים העמודים מוגשים דרך PHP; MyCache יבדוק שוב ויעבור ל-TURBO לבד.',
 	],
 ];
