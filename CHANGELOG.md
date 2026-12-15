@@ -2,6 +2,10 @@
 
 All notable changes to MyCache. Versions follow [semantic versioning](https://semver.org/).
 
+## 0.2.9 - 2026-12-15
+
+- New versions show up in Dashboard - Updates on the next check, not up to 12 hours later.
+
 ## 0.2.8 - 2026-12-15
 
 - Updater improvements.

@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       MyCache
  * Description:       Lightweight page cache for MyHost WordPress hosting. Off by default, fully reversible.
- * Version:           0.2.8
+ * Version:           0.2.9
  * Requires at least: 5.9
  * Requires PHP:      8.1
  * Author:            MyHost
@@ -16,7 +16,7 @@ declare(strict_types=1);
 
 defined('ABSPATH') || exit;
 
-const MYCACHE_VERSION = '0.2.8';
+const MYCACHE_VERSION = '0.2.9';
 const MYCACHE_FILE = __FILE__;
 define('MYCACHE_DIR', plugin_dir_path(__FILE__));
 

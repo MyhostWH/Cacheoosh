@@ -10,8 +10,6 @@ namespace MyHost\MyCache;
 final class Updater {
 
 	public const REPO = 'MyhostWH/MyCache';
-	public const CACHE = 'mycache_release';
-
 	/** Ed25519 public key of the release signing key. The private key never goes to GitHub. */
 	public const PUBLIC_KEY = '9b1/NTCTIEGiyOMv8R/MVftAkAAKqjWnhvY18cZ/E4Q=';
 
@@ -21,7 +19,6 @@ final class Updater {
 	public static function register(): void {
 		add_filter('update_plugins_github.com', [self::class, 'check'], 10, 3);
 		// "Check again" (and plugin installs) clear WordPress's list: ask GitHub again too.
-		add_action('delete_site_transient_update_plugins', static fn() => delete_site_transient(self::CACHE));
 		add_filter('upgrader_pre_download', [self::class, 'download'], 10, 4);
 	}
 
@@ -102,10 +99,8 @@ final class Updater {
 
 	/** @return array{version:string,url:string,package:string}|array{} Empty when there is no usable release. */
 	private static function latest(): array {
-		$cached = get_site_transient(self::CACHE);
-		if (is_array($cached)) {
-			return $cached;
-		}
+		// No cache of its own: WordPress already spaces its checks (twice a day, or each visit to
+		// Dashboard - Updates), and a stored answer hid new releases until it expired.
 		// Not the API: it allows 60 calls an hour per IP, which shared hosts use up. The site's own
 		// "latest release" link redirects to the newest tag, and the zip link answers 302 only when attached.
 		$base = 'https://github.com/' . self::REPO . '/releases/';
@@ -119,8 +114,6 @@ final class Updater {
 				$out = ['version' => $m[2], 'url' => $loc, 'package' => $zip];
 			}
 		}
-		// A failure waits an hour before asking again.
-		set_site_transient(self::CACHE, $out, $out ? 12 * HOUR_IN_SECONDS : HOUR_IN_SECONDS);
 		return $out;
 	}
 }
