@@ -81,7 +81,8 @@ final class Admin {
 				'confirm' => [
 					'disable' => __('Disable the page cache and remove all MyCache files?', 'mycache'),
 					'reset' => __('Reset all MyCache settings to their defaults?', 'mycache'),
-					'clean' => __('Permanently delete these items? This cannot be undone.', 'mycache'),
+					/* translators: %s: what will be deleted, e.g. "Post revisions" */
+					'clean' => __("Did you back up your database?\n\nThis permanently deletes: %s.\nIt cannot be undone.", 'mycache'),
 				],
 				'error' => __('Something went wrong. Nothing was changed.', 'mycache'),
 				'unsaved' => __('Unsaved changes', 'mycache'),
@@ -463,6 +464,7 @@ final class Admin {
 		self::dbSettings($s);
 		self::sectionStart(__('Cleanup', 'mycache'), 'db', __('Counts are live. Cleaning permanently deletes the items, in small batches. Take a backup first.', 'mycache'), 3);
 		?>
+		<p class="mc-note is-warn" data-mc-db-warn><?php esc_html_e('Back up your database before cleaning. Deleted items cannot be restored, not even by turning MyCache off.', 'mycache'); ?></p>
 		<p class="mc-help"><?php esc_html_e('Always kept: autosaves, Site Editor history (styles, templates, navigation, patterns, Additional CSS) and Elementor Site Settings (global colours and fonts). With a revisions limit set, the newest revisions of each post are kept too.', 'mycache'); ?></p>
 		<ul class="mc-db">
 			<?php foreach (\MyHost\MyCache\Optimize\DbCleanup::counts() as $task => $count) : ?>

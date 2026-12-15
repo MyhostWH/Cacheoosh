@@ -182,7 +182,6 @@ return [
 		'Pages: %s' => 'עמודים: %s',
 		'Parameters that get their own cached copy' => 'פרמטרים שמקבלים עותק שמור משלהם',
 		'Paused for 10 minutes: the server answered %s (resource limit or overload).' => 'מושהה ל-10 דקות: השרת החזיר %s (מגבלת משאבים או עומס).',
-		'Permanently delete these items? This cannot be undone.' => 'למחוק את הפריטים האלה לצמיתות? אי אפשר לבטל את הפעולה.',
 		'Post revisions' => 'גרסאות פוסטים',
 		'Powers autosave and post locking. Slow is safer than off.' => 'מפעיל שמירה אוטומטית ונעילת פוסטים. איטי בטוח יותר מכבוי.',
 		'Preload' => 'טעינה מוקדמת',
@@ -400,5 +399,13 @@ return [
 		'YouTube video' => 'סרטון YouTube',
 		'The site sends security headers (such as Content-Security-Policy or X-Frame-Options) from PHP. Only the PHP drop-in can repeat them on cached pages, so it serves them. To use TURBO, set these headers in the web server configuration instead.' => 'האתר שולח כותרות אבטחה (כמו Content-Security-Policy או X-Frame-Options) מ-PHP. רק ה-drop-in של PHP יכול לחזור עליהן בעמודים מהמטמון, ולכן הוא מגיש אותם. כדי להשתמש ב-TURBO, הגדירו את הכותרות האלה בהגדרות שרת האינטרנט.',
 		'MyCache could not write its configuration files, so it is not serving cached pages. Check that wp-content is writable. MyCache tries again on the next admin page load.' => 'MyCache לא הצליח לכתוב את קובצי ההגדרות שלו, ולכן הוא לא מגיש עמודים מהמטמון. ודאו שיש הרשאת כתיבה ל-wp-content. MyCache ינסה שוב בטעינה הבאה של עמוד ניהול.',
+		'Back up your database before cleaning. Deleted items cannot be restored, not even by turning MyCache off.' => 'גבו את מסד הנתונים לפני הניקוי. פריטים שנמחקו לא ניתנים לשחזור, גם לא בכיבוי MyCache.',
+		'Did you back up your database?
+
+This permanently deletes: %s.
+It cannot be undone.' => 'גיביתם את מסד הנתונים?
+
+פעולה זו מוחקת לצמיתות: %s.
+אי אפשר לבטל אותה.',
 	],
 ];

@@ -518,8 +518,9 @@
 		}
 		const clean = e.target.closest('[data-mc-clean]');
 		if (clean) {
-			if (!confirm(cfg.confirm.clean)) return;
 			const task = clean.dataset.mcClean;
+			const what = clean.closest('li')?.querySelector('span')?.textContent || task;
+			if (!confirm(cfg.confirm.clean.replace('%s', what))) return;
 			const count = $('[data-mc-count="' + task + '"]');
 			clean.disabled = true;
 			// Batches until done; each request is time-boxed on the server.

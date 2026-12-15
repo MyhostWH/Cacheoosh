@@ -2,6 +2,10 @@
 
 All notable changes to MyCache. Versions follow [semantic versioning](https://semver.org/).
 
+## 0.2.15 - 2026-12-15
+
+- Database cleanup reminds you to back up the database, on the Database tab and before each clean.
+
 ## 0.2.14 - 2026-12-15
 
 - Beaver Builder, Kadence Blocks, Spectra and GenerateBlocks: global colors, fonts, styles, headers, popups and design tokens refresh cached pages.
