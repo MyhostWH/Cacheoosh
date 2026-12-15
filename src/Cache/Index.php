@@ -20,6 +20,8 @@ final class Index {
 
 	/** @var array<int,true> */
 	private static array $posts = [];
+	/** @var array<string,array<int,true>> 'c': lists comments of any post. 'l': lists posts of a type (typeTag()). */
+	private static array $tags = [];
 
 	public static function table(): string {
 		return $GLOBALS['wpdb']->prefix . 'mycache_cache_index';
@@ -76,6 +78,38 @@ final class Index {
 	public static function register(): void {
 		add_filter('the_posts', [self::class, 'onPosts'], 99);
 		add_action('the_post', [self::class, 'onPost']);
+		add_action('pre_get_posts', [self::class, 'onQuery']); // Fires even for get_posts(), which suppresses the_posts.
+		add_action('parse_comment_query', [self::class, 'onCommentQuery']);
+	}
+
+	/** Object ID of the 'l' tag for a post type. */
+	public static function typeTag(string $type): int {
+		return crc32($type);
+	}
+
+	/**
+	 * A secondary list (Latest Posts, query loops, builder post widgets) gains a post when one is published.
+	 * ID-only and child-page queries are existence checks (Yoast schema, body_class()) run on every page, not lists.
+	 * shortcut: lists built from an ID-only or child-page query are not tagged; tag them too if such lists go stale.
+	 */
+	public static function onQuery(mixed $q): void {
+		if (!$q instanceof \WP_Query || !self::collecting() || $q->is_main_query() || $q->is_singular() || $q->get('post__in') || $q->get('fields') || $q->get('post_parent')) {
+			return;
+		}
+		$global = Purger::globalTypes(); // Builders look up their templates on every page; those purge everything anyway.
+		foreach ((array) ($q->get('post_type') ?: 'post') as $type) {
+			if (('any' === $type || is_post_type_viewable((string) $type)) && !in_array($type, $global, true)) {
+				self::$tags['l'][self::typeTag((string) $type)] = true;
+			}
+		}
+	}
+
+	/** Comments from any post (Latest Comments block, Recent Comments widget): a new approved comment changes this page. */
+	public static function onCommentQuery(mixed $q): void {
+		$v = $q instanceof \WP_Comment_Query ? $q->query_vars : [];
+		if ($v && self::collecting() && empty($v['post_id']) && empty($v['post__in']) && empty($v['post_parent']) && empty($v['post_name'])) {
+			self::$tags['c'][0] = true;
+		}
 	}
 
 	private static function collecting(): bool {
@@ -115,7 +149,7 @@ final class Index {
 		}
 	}
 
-	/** @return array{list<int>,list<int>} Post IDs and term IDs seen in this request. */
+	/** @return array{list<int>,list<int>,array<string,list<int>>} Post IDs, term IDs and other tags seen in this request. */
 	public static function collected(): array {
 		$terms = [];
 		if (did_action('wp') && (is_category() || is_tag() || is_tax())) {
@@ -147,11 +181,11 @@ final class Index {
 				}
 			}
 		}
-		return [$posts, array_keys($terms)];
+		return [$posts, array_keys($terms), array_map('array_keys', self::$tags)];
 	}
 
 	public static function reset(): void {
-		self::$posts = [];
+		self::$posts = self::$tags = [];
 	}
 
 	// ---- Storage --------------------------------------------------------------
@@ -161,8 +195,9 @@ final class Index {
 	 * @param list<int> $terms
 	 * @param bool      $visit    A visitor caused this save (preload saves don't count toward popularity).
 	 * @param int       $storedAt The page file's mtime (short-life pages are backdated), so refresh and prune follow the real expiry.
+	 * @param array<string,list<int>> $tags Other tags by kind, from collected().
 	 */
-	public static function record(Decision $d, string $url, array $posts, array $terms, bool $visit = true, int $storedAt = 0): void {
+	public static function record(Decision $d, string $url, array $posts, array $terms, bool $visit = true, int $storedAt = 0, array $tags = []): void {
 		global $wpdb;
 		$hash = sha1((string) $d->dir);
 		$wpdb->query($wpdb->prepare(
@@ -185,6 +220,11 @@ final class Index {
 				$rows[] = $wpdb->prepare('(%d,%s,%d)', $id, 't', $t);
 			}
 		}
+		foreach ($tags as $kind => $objects) {
+			foreach ($objects as $o) {
+				$rows[] = $wpdb->prepare('(%d,%s,%d)', $id, (string) $kind, $o);
+			}
+		}
 		if ($rows) {
 			$wpdb->query('INSERT IGNORE INTO ' . self::tagTable() . ' (entry_id, kind, object_id) VALUES ' . implode(',', $rows));
 		}
@@ -194,13 +234,23 @@ final class Index {
 	 * URLs of pages showing any of these posts or terms, plus "global" pages. Read-only.
 	 * @return list<string>
 	 */
-	public static function peekUrls(array $posts, array $terms): array {
-		return array_column(self::find($posts, $terms), 'url');
+	public static function peekUrls(array $posts, array $terms, array $tags = []): array {
+		return array_column(self::find($posts, $terms, $tags), 'url');
+	}
+
+	/** A page that is gone: drop its row and tags. */
+	public static function forgetUrl(string $url): void {
+		global $wpdb;
+		$ids = (array) $wpdb->get_col($wpdb->prepare('SELECT id FROM ' . self::table() . ' WHERE url = %s', $url));
+		if ($ids) {
+			self::untag($ids);
+			$wpdb->query('DELETE FROM ' . self::table() . ' WHERE id IN (' . implode(',', array_map('intval', $ids)) . ')'); // IDs cast to int.
+		}
 	}
 
 	/** URLs showing these objects; their tags are dropped (the page is being purged), the row and its visit count stay. */
-	public static function takeUrls(array $posts, array $terms): array {
-		$rows = self::find($posts, $terms);
+	public static function takeUrls(array $posts, array $terms, array $tags = []): array {
+		$rows = self::find($posts, $terms, $tags);
 		self::untag(array_column($rows, 'id'));
 		return array_column($rows, 'url');
 	}
@@ -230,7 +280,7 @@ final class Index {
 	}
 
 	/** @return list<array{id:string,url:string}> */
-	private static function find(array $posts, array $terms): array {
+	private static function find(array $posts, array $terms, array $tags = []): array {
 		global $wpdb;
 		$or = ["t.kind = 'g'"];
 		$posts = array_filter(array_map('intval', $posts));
@@ -240,6 +290,11 @@ final class Index {
 		}
 		if ($terms) {
 			$or[] = "(t.kind = 't' AND t.object_id IN (" . implode(',', $terms) . '))';
+		}
+		foreach ($tags as $kind => $objects) {
+			if ($objects) {
+				$or[] = $wpdb->prepare('(t.kind = %s AND t.object_id IN (' . implode(',', array_map('intval', $objects)) . '))', (string) $kind);
+			}
 		}
 		// IDs are cast to int above.
 		return (array) $wpdb->get_results('SELECT DISTINCT i.id, i.url FROM ' . self::table() . ' i JOIN ' . self::tagTable() . ' t ON t.entry_id = i.id WHERE ' . implode(' OR ', $or), ARRAY_A);
@@ -254,7 +309,7 @@ final class Index {
 	public static function truncate(): void {
 		global $wpdb;
 		if (self::VERSION === get_option('mycache_db_version')) {
-			$wpdb->query('TRUNCATE TABLE ' . self::tagTable()); // Visit counts stay: preload re-warms by them.
+			$wpdb->query('TRUNCATE TABLE ' . self::tagTable()); // Visit counts stay: they pick the pages whose phone copy preload warms.
 		}
 	}
 

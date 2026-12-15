@@ -139,10 +139,10 @@ final class Store {
 	/** Tag the stored page with the posts and terms it shows. Never breaks the response. */
 	private static function index(Decision $d, int $mtime = 0): void {
 		try {
-			[$posts, $terms] = Index::collected();
+			[$posts, $terms, $tags] = Index::collected();
 			$path = (string) strtok((string) wp_unslash($_SERVER['REQUEST_URI'] ?? '/'), '?'); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- raw path, only normalized and compared, never printed; must match the drop-in byte for byte.
 			$visit = !isset($_SERVER['HTTP_X_MYCACHE_REFRESH']); // Preload saves are not visits.
-			Index::record($d, self::indexUrl($path), $posts, $terms, $visit, $mtime);
+			Index::record($d, self::indexUrl($path), $posts, $terms, $visit, $mtime, $tags);
 		} catch (\Throwable $e) {
 			// The page is stored; it just purges by the heuristic set only.
 		}

@@ -17,6 +17,8 @@ final class Purger {
 	private static array $posts = [];
 	/** @var array<int,true> */
 	private static array $terms = [];
+	/** @var array<string,array<int,true>> Other Index tags to purge, by kind: 'c' recent-comment lists, 'l' post lists by type. */
+	private static array $tags = [];
 	private static bool $all = false;
 	private static bool $hooked = false;
 	private static bool $delayRewarm = false;
@@ -48,12 +50,17 @@ final class Purger {
 		foreach (['elementor_version', 'elementor_pro_version', 'woocommerce_version'] as $option) {
 			add_action('update_option_' . $option, [self::class, 'afterUpdate']);
 		}
-		add_action(self::REWARM_HOOK, static fn() => Preload::enqueue(Preload::defaultUrls(), true));
+		add_action(self::REWARM_HOOK, static fn() => Preload::restart(Preload::defaultUrls()));
 	}
 
 	public static function onStatus(string $new, string $old, \WP_Post $post): void {
 		if ('publish' === $new || 'publish' === $old) {
 			self::post($post);
+		}
+		// A post entering or leaving the site changes every list of its type ("Latest Posts", query loops), not only pages that showed it.
+		if (('publish' === $new) !== ('publish' === $old) && is_post_type_viewable($post->post_type)) {
+			self::$tags['l'][Index::typeTag($post->post_type)] = self::$tags['l'][Index::typeTag('any')] = true;
+			self::hook();
 		}
 	}
 
@@ -77,6 +84,7 @@ final class Purger {
 	public static function onCommentStatus(mixed $new, mixed $old, mixed $comment): void {
 		if ($comment instanceof \WP_Comment && ('approved' === $new || 'approved' === $old)) {
 			self::onPostId((int) $comment->comment_post_ID);
+			self::recentComments();
 		}
 	}
 
@@ -85,7 +93,14 @@ final class Purger {
 		$comment = 1 === $approved || '1' === $approved ? get_comment((int) $commentId) : null;
 		if ($comment) {
 			self::onPostId((int) $comment->comment_post_ID);
+			self::recentComments();
 		}
+	}
+
+	/** Pages listing comments from any post (Latest Comments block, Recent Comments widget), as tagged by the Index. */
+	private static function recentComments(): void {
+		self::$tags['c'][0] = true;
+		self::hook();
 	}
 
 	/** Most posts an author change purges one by one; more purge everything. */
@@ -227,6 +242,8 @@ final class Purger {
 			'bricks_template', 'ct_template', 'fl-builder-template', 'breakdance_template', 'breakdance_header', 'breakdance_footer', 'breakdance_block',
 			'et_pb_layout', 'et_header_layout', 'et_footer_layout', 'et_body_layout', 'et_template', 'et_theme_options', 'brizy-layout', 'brizy-global-block',
 			'jet-theme-core', 'jet-popup', 'jet-engine', 'jet-smart-filters', 'jet-woo-builder',
+			'kadence_header', 'kadence_navigation', 'kadence_form', 'spectra-popup', // Kadence headers, menus and forms, Spectra popups
+			'wp_font_family', 'wp_font_face', // Font Library: Beaver Builder deletes all its layout CSS on these saves.
 		];
 		return (array) apply_filters('mycache_purge_all_post_types', $types);
 	}
@@ -267,10 +284,10 @@ final class Purger {
 				wp_clear_scheduled_hook(self::REWARM_HOOK);
 				wp_schedule_single_event(time() + wp_rand(0, HOUR_IN_SECONDS), self::REWARM_HOOK);
 			} else {
-				Preload::enqueue(Preload::defaultUrls(), true);
+				Preload::restart(Preload::defaultUrls());
 			}
-		} elseif (self::$urls || self::$posts || self::$terms) {
-			$urls = array_values(array_unique(array_merge(array_keys(self::$urls), Index::takeUrls(array_keys(self::$posts), array_keys(self::$terms)))));
+		} elseif (self::$urls || self::$posts || self::$terms || self::$tags) {
+			$urls = array_values(array_unique(array_merge(array_keys(self::$urls), Index::takeUrls(array_keys(self::$posts), array_keys(self::$terms), self::tags()))));
 			// Re-warm what was cached plus the changed posts (new ones too), not guessed pages that may not exist.
 			$warm = array_flip(array_filter(array_map(static fn($id) => (string) get_permalink($id), array_keys(self::$posts))));
 			foreach ($urls as $u) {
@@ -285,10 +302,15 @@ final class Purger {
 
 	/** @return list<string> URLs that flush() would purge now (heuristic set plus Index-tagged pages). */
 	public static function pending(): array {
-		if (!self::$posts && !self::$terms) {
+		if (!self::$posts && !self::$terms && !self::$tags) {
 			return array_keys(self::$urls);
 		}
-		return array_values(array_unique(array_merge(array_keys(self::$urls), Index::peekUrls(array_keys(self::$posts), array_keys(self::$terms)))));
+		return array_values(array_unique(array_merge(array_keys(self::$urls), Index::peekUrls(array_keys(self::$posts), array_keys(self::$terms), self::tags()))));
+	}
+
+	/** @return array<string,list<int>> */
+	private static function tags(): array {
+		return array_map('array_keys', self::$tags);
 	}
 
 	public static function pendingAll(): bool {
@@ -296,7 +318,7 @@ final class Purger {
 	}
 
 	public static function reset(): void {
-		self::$urls = self::$posts = self::$terms = [];
+		self::$urls = self::$posts = self::$terms = self::$tags = [];
 		self::$all = self::$delayRewarm = false;
 	}
 

@@ -2,6 +2,13 @@
 
 All notable changes to MyCache. Versions follow [semantic versioning](https://semver.org/).
 
+## 0.2.14 - 2026-12-15
+
+- Beaver Builder, Kadence Blocks, Spectra and GenerateBlocks: global colors, fonts, styles, headers, popups and design tokens refresh cached pages.
+- Pages showing latest posts or recent comments refresh when a post is published or a comment approved.
+- After clearing the whole cache, preload warms the home page and its links only, instead of every page ever visited.
+- Preload drops pages that no longer exist and skips Cloudflare email-protection links.
+
 ## 0.2.13 - 2026-12-15
 
 - Pages showing a category or tag refresh when it is renamed; author pages refresh when the author's name changes.

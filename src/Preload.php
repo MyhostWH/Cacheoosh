@@ -25,6 +25,12 @@ final class Preload {
 	private const MOBILE_TOP = 20; // With the mobile cache on, also warm the phone copy of this many top pages.
 
 	/** @param list<string> $urls */
+	/** After a purge of everything: the old queue only names pages that are gone now. */
+	public static function restart(array $urls): void {
+		delete_option(self::QUEUE);
+		self::enqueue($urls);
+	}
+
 	public static function enqueue(array $urls, bool $front = false): void {
 		if (!Settings::get('enabled') || !Settings::get('preload') || !$urls) {
 			return;
@@ -38,8 +44,9 @@ final class Preload {
 	}
 
 	/**
-	 * What to warm after a purge or "Preload now": home, its links, then visited pages by
-	 * popularity, then (whole-site mode) newest content. Never more than 80% of the file cap.
+	 * What to warm after a purge or "Preload now": home, its links, then (whole-site mode) newest
+	 * content. Visit counts are not used: TURBO hits never reach PHP, so they are not counted.
+	 * Never more than 80% of the file cap.
 	 * @return list<string>
 	 */
 	public static function defaultUrls(): array {
@@ -47,7 +54,7 @@ final class Preload {
 			return []; // enqueue() would drop them anyway: skip the queries.
 		}
 		$home = home_url('/');
-		$urls = array_merge([$home], self::homeLinks($home), \MyHost\MyCache\Cache\Index::popular(self::MAX_QUEUE));
+		$urls = array_merge([$home], self::homeLinks($home));
 		if ('site' === Settings::get('preload_mode')) {
 			$ids = get_posts(['post_type' => array_values(get_post_types(['public' => true])), 'post_status' => 'publish', 'has_password' => false, 'numberposts' => self::MAX_QUEUE, 'orderby' => 'date', 'fields' => 'ids', 'no_found_rows' => true, 'suppress_filters' => true]); // phpcs:ignore WordPressVIPMinimum.Performance.WPQueryParams.SuppressFilters_suppress_filters -- every language's pages, not only the current one.
 			_prime_post_caches($ids, false, false); // One query, not one per get_permalink().
@@ -94,7 +101,7 @@ final class Preload {
 				continue;
 			}
 			$path = $p['path'] ?? '/';
-			if ('' === trim($path, '/') || preg_match('~^/(wp-admin|wp-json|wp-content|wp-includes|feed)(/|$)|\.[a-z0-9]{2,5}$|/feed/?$~i', $path)) {
+			if ('' === trim($path, '/') || preg_match('~^/(wp-admin|wp-json|wp-content|wp-includes|feed|cdn-cgi)(/|$)|\.[a-z0-9]{2,5}$|/feed/?$~i', $path)) {
 				continue;
 			}
 			$path = $trailingSlash ? rtrim($path, '/') . '/' : rtrim($path, '/'); // As the site links canonically, or preload hits a redirect.
@@ -172,6 +179,9 @@ final class Preload {
 				'headers' => ['Accept-Encoding' => 'identity', 'X-MyCache-Refresh' => $key],
 				'user-agent' => 'MyCache-Preload/' . MYCACHE_VERSION . ($mobile ? ' Mobile' : ''),
 			]);
+			if (in_array((int) wp_remote_retrieve_response_code($res), [404, 410], true)) {
+				\MyHost\MyCache\Cache\Index::forgetUrl($url); // Deleted or moved: never queue it again.
+			}
 			return self::pauseReason($res);
 		};
 		$paused = false;
