@@ -51,7 +51,31 @@ final class Updater {
 			@unlink($file);
 			return new \WP_Error('mycache_bad_signature', __('The MyCache update file does not match its signature, so it was not installed.', 'mycache'));
 		}
+		// The signature covers the zip, not the release number: an old signed zip republished under a
+		// higher number would downgrade sites. The version inside the zip must be the release's.
+		preg_match('~/download/v?(\d+\.\d+\.\d+)/mycache\.zip$~', $package, $m);
+		if (!$m || self::zipVersion($file) !== $m[1]) {
+			@unlink($file);
+			return new \WP_Error('mycache_wrong_version', __('The MyCache update file is not the version it claims to be, so it was not installed.', 'mycache'));
+		}
 		return $file;
+	}
+
+	/** Version header of mycache/mycache.php inside the zip, '' when unreadable. */
+	private static function zipVersion(string $file): string {
+		$php = '';
+		if (class_exists('ZipArchive')) {
+			$z = new \ZipArchive();
+			if (true === $z->open($file)) {
+				$php = (string) $z->getFromName('mycache/mycache.php');
+				$z->close();
+			}
+		} else {
+			require_once ABSPATH . 'wp-admin/includes/class-pclzip.php';
+			$list = (new \PclZip($file))->extract(PCLZIP_OPT_BY_NAME, 'mycache/mycache.php', PCLZIP_OPT_EXTRACT_AS_STRING);
+			$php = is_array($list) ? (string) ($list[0]['content'] ?? '') : '';
+		}
+		return preg_match('~^[ \t/*#@]*Version:\s*(\S+)~mi', $php, $v) ? $v[1] : '';
 	}
 
 	public static function verify(string $data, string $sig): bool {
@@ -72,7 +96,8 @@ final class Updater {
 			return false;
 		}
 		// Also at the same version: WordPress compares, lists it as up to date and shows the auto-update toggle.
-		return ['slug' => 'mycache', 'version' => $r['version'], 'url' => $r['url'], 'package' => $r['package']];
+		$icon = plugins_url('assets/icon.svg', MYCACHE_FILE);
+		return ['slug' => 'mycache', 'version' => $r['version'], 'url' => $r['url'], 'package' => $r['package'], 'icons' => ['svg' => $icon, 'default' => $icon]];
 	}
 
 	/** @return array{version:string,url:string,package:string}|array{} Empty when there is no usable release. */

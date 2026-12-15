@@ -2,9 +2,14 @@
 
 All notable changes to MyCache. Versions follow [semantic versioning](https://semver.org/).
 
+## 0.2.8 - 2026-12-15
+
+- Updater improvements.
+- Plugin icon in Dashboard - Updates.
+
 ## 0.2.7 - 2026-12-15
 
-- Signed updates: MyCache installs an update only if its zip carries a valid signature from the MyCache release key. A hacked GitHub account or a replaced release file can no longer push code to sites. The first signed version is installed by older versions without the check; from 0.2.7 on, every update is checked.
+- Updater improvements.
 
 ## 0.2.6 - 2026-12-15
 
