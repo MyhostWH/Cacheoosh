@@ -6,8 +6,14 @@ namespace MyHost\MyCache\Serve;
 /** Loopback probe that proves which serve path actually works on this server. */
 final class SelfTest {
 
-	/** @return 'htaccess'|'dropin'|'error' */
-	public static function run(): string {
+	/** Cache header of the last plain probe, for the failure message. */
+	public static string $got = '';
+
+	/**
+	 * @param int $wait Seconds between tries: the first page may still be saving, or the web server may not have reloaded .htaccess yet.
+	 * @return 'htaccess'|'dropin'|'error'
+	 */
+	public static function run(int $wait = 1): string {
 		$url = home_url('/');
 		$args = ['timeout' => 15, 'redirection' => 0, 'headers' => ['Cache-Control' => 'no-cache'], 'user-agent' => 'MyCache-SelfTest'];
 
@@ -17,9 +23,16 @@ final class SelfTest {
 			return 'error'; // Can't prove the site still works: roll back.
 		}
 		// Second request should be a hit if the first one stored the page. Uncompressed: LiteSpeed drops custom headers on .gz copies.
-		$plain = wp_remote_get($url, array_replace($args, ['decompress' => false, 'headers' => ['Cache-Control' => 'no-cache', 'Accept-Encoding' => 'identity']]));
-		if ('HIT-TURBO' !== (string) wp_remote_retrieve_header($plain, 'x-mycache-cache')) {
-			return 'dropin';
+		for ($try = 1; ; $try++) {
+			$plain = wp_remote_get($url, array_replace($args, ['decompress' => false, 'headers' => ['Cache-Control' => 'no-cache', 'Accept-Encoding' => 'identity']]));
+			self::$got = is_wp_error($plain) ? $plain->get_error_message() : (string) wp_remote_retrieve_header($plain, 'x-mycache-cache');
+			if ('HIT-TURBO' === self::$got) {
+				break;
+			}
+			if ($try >= 3) {
+				return 'dropin';
+			}
+			sleep($wait);
 		}
 		$second = wp_remote_get($url, array_replace($args, ['decompress' => false, 'headers' => ['Cache-Control' => 'no-cache', 'Accept-Encoding' => 'gzip']]));
 		// OpenLiteSpeed ignores AddEncoding: gzip bytes without a Content-Encoding header would be garbage.

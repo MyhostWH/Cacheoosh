@@ -2,6 +2,10 @@
 
 All notable changes to MyCache. Versions follow [semantic versioning](https://semver.org/).
 
+## 0.2.4 - 2026-12-15
+
+- Switching to TURBO saves on the first click: the setup check retries for a few seconds while the page is saved and the web server reloads its rules. If it still fails, the message shows the test result.
+
 ## 0.2.3 - 2026-12-15
 
 - "Check again" in Dashboard → Updates now finds a new MyCache release at once, instead of up to 12 hours later.

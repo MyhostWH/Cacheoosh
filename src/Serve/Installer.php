@@ -200,7 +200,9 @@ final class Installer {
 		update_option('mycache_serve_path', $test, false);
 		if ('htaccess' !== $test) {
 			FileStore::atomicWrite($file, self::stripBlock($before)); // Unused rules only add risk (and WP-CLI guesses Apache from any .htaccess).
-			return __('The web server did not serve from the fast-path rules, so they were removed. Pages are served by the PHP drop-in.', 'mycache');
+			$msg = __('The web server did not serve from the fast-path rules, so they were removed. Pages are served by the PHP drop-in.', 'mycache');
+			/* translators: %s: value of the X-MyCache-Cache header, or an error message */
+			return '' === SelfTest::$got ? $msg : $msg . ' ' . sprintf(__('Test result: %s', 'mycache'), SelfTest::$got);
 		}
 		return __('Fast path active: cached pages are served by the web server without PHP.', 'mycache');
 	}
