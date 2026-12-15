@@ -2,6 +2,10 @@
 
 All notable changes to MyCache. Versions follow [semantic versioning](https://semver.org/).
 
+## 0.2.7 - 2026-12-15
+
+- Signed updates: MyCache installs an update only if its zip carries a valid signature from the MyCache release key. A hacked GitHub account or a replaced release file can no longer push code to sites. The first signed version is installed by older versions without the check; from 0.2.7 on, every update is checked.
+
 ## 0.2.6 - 2026-12-15
 
 - Background videos wait for a real touch, wheel, click, key or mouse move. A scroll made by the page, the browser or a speed-test tool no longer starts them.

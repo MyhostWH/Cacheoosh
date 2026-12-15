@@ -12,10 +12,54 @@ final class Updater {
 	public const REPO = 'MyhostWH/MyCache';
 	public const CACHE = 'mycache_release';
 
+	/** Ed25519 public key of the release signing key. The private key never goes to GitHub. */
+	public const PUBLIC_KEY = '9b1/NTCTIEGiyOMv8R/MVftAkAAKqjWnhvY18cZ/E4Q=';
+
+	/** The key checked against; only tests swap it. */
+	public static string $key = self::PUBLIC_KEY;
+
 	public static function register(): void {
 		add_filter('update_plugins_github.com', [self::class, 'check'], 10, 3);
 		// "Check again" (and plugin installs) clear WordPress's list: ask GitHub again too.
 		add_action('delete_site_transient_update_plugins', static fn() => delete_site_transient(self::CACHE));
+		add_filter('upgrader_pre_download', [self::class, 'download'], 10, 4);
+	}
+
+	/**
+	 * Downloads a MyCache release zip and hands it to WordPress only when mycache.zip.sig (next to it
+	 * in the release) is a valid signature from the release key. A hacked GitHub account or a swapped
+	 * release file then cannot push code to sites.
+	 * @return mixed The verified temp file, a WP_Error, or $reply unchanged for other packages.
+	 */
+	public static function download(mixed $reply, string $package, mixed $upgrader = null, array $extra = []): mixed {
+		if (false !== $reply || !str_starts_with($package, 'https://github.com/' . self::REPO . '/releases/download/')) {
+			return $reply;
+		}
+		$res = wp_remote_get($package . '.sig', ['timeout' => 15]);
+		$sig = 200 === (int) wp_remote_retrieve_response_code($res) ? base64_decode(trim((string) wp_remote_retrieve_body($res)), true) : false;
+		if (!is_string($sig) || SODIUM_CRYPTO_SIGN_BYTES !== strlen($sig)) {
+			return new \WP_Error('mycache_unsigned', __('The MyCache update has no valid signature, so it was not installed.', 'mycache'));
+		}
+		if (!function_exists('download_url')) {
+			require_once ABSPATH . 'wp-admin/includes/file.php';
+		}
+		$file = download_url($package);
+		if (is_wp_error($file)) {
+			return $file;
+		}
+		if (!self::verify((string) file_get_contents($file), $sig)) {
+			@unlink($file);
+			return new \WP_Error('mycache_bad_signature', __('The MyCache update file does not match its signature, so it was not installed.', 'mycache'));
+		}
+		return $file;
+	}
+
+	public static function verify(string $data, string $sig): bool {
+		try {
+			return sodium_crypto_sign_verify_detached($sig, $data, (string) base64_decode(self::$key, true));
+		} catch (\Throwable $e) {
+			return false;
+		}
 	}
 
 	/** @return mixed The update WordPress should offer, or $update unchanged. */
@@ -45,7 +89,8 @@ final class Updater {
 		$out = [];
 		if (preg_match('~^' . preg_quote($base, '~') . 'tag/(v?(\d+\.\d+\.\d+))$~', $loc, $m)) {
 			$zip = $base . 'download/' . $m[1] . '/mycache.zip';
-			if (302 === (int) wp_remote_retrieve_response_code(wp_remote_head($zip, $req))) {
+			// Unsigned releases are not offered: the install would be refused anyway.
+			if (302 === (int) wp_remote_retrieve_response_code(wp_remote_head($zip, $req)) && 302 === (int) wp_remote_retrieve_response_code(wp_remote_head($zip . '.sig', $req))) {
 				$out = ['version' => $m[2], 'url' => $loc, 'package' => $zip];
 			}
 		}

@@ -88,6 +88,8 @@ return [
 		'Fast path' => 'נתיב מהיר',
 		'Elementor background videos after first interaction' => 'סרטוני רקע של Elementor אחרי האינטראקציה הראשונה',
 		'Background videos of Elementor sections and containers start after the visitor first scrolls, taps or moves the mouse. Until then the section shows its background color or image. Often saves several MB on phones.' => 'סרטוני רקע של מקטעים ומכולות ב-Elementor מתחילים אחרי שהמבקר גולל, נוגע במסך או מזיז את העכבר בפעם הראשונה. עד אז המקטע מציג את צבע הרקע או תמונת הרקע שלו. חוסך לרוב כמה MB בטלפונים.',
+		'The MyCache update has no valid signature, so it was not installed.' => 'לעדכון של MyCache אין חתימה תקפה, ולכן הוא לא הותקן.',
+		'The MyCache update file does not match its signature, so it was not installed.' => 'קובץ העדכון של MyCache לא תואם לחתימה שלו, ולכן הוא לא הותקן.',
 		'Test result: %s' => 'תוצאת הבדיקה: %s',
 		'Fast path active: cached pages are served by the web server without PHP.' =>'הנתיב המהיר פעיל: דפים שמורים מוגשים על ידי השרת בלי PHP.',
 		'Faster next page' => 'עמוד הבא מהיר יותר',
