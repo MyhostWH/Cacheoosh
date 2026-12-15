@@ -2,6 +2,10 @@
 
 All notable changes to MyCache. Versions follow [semantic versioning](https://semver.org/).
 
+## 0.2.3 - 2026-12-15
+
+- "Check again" in Dashboard → Updates now finds a new MyCache release at once, instead of up to 12 hours later.
+
 ## 0.2.2 - 2026-12-15
 
 - Works with Cookie Banner Pro's Deep Blocking: pages are cached again. Its "do not cache" flag is ignored when only that plugin set it, because MyCache saves the page after the trackers are blocked. Pages built for a visitor who already made a consent choice are never saved, and saving the plugin's settings clears the cache.

@@ -14,6 +14,8 @@ final class Updater {
 
 	public static function register(): void {
 		add_filter('update_plugins_github.com', [self::class, 'check'], 10, 3);
+		// "Check again" (and plugin installs) clear WordPress's list: ask GitHub again too.
+		add_action('delete_site_transient_update_plugins', static fn() => delete_site_transient(self::CACHE));
 	}
 
 	/** @return mixed The update WordPress should offer, or $update unchanged. */
