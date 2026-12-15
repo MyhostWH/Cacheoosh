@@ -238,16 +238,23 @@ final class Index {
 		return array_column(self::find($posts, $terms, $tags), 'url');
 	}
 
-	/** @param array<string,list<int>> $tags Pages carrying any of these tags. */
-	public static function countTagged(array $tags): int {
+	/**
+	 * Pages showing a list of this kind ('l' posts of a type, 'c' recent comments), most visited first.
+	 * $limit 0 = all. With $take their tags are dropped (the pages are being purged).
+	 * @return list<string>
+	 */
+	public static function listUrls(string $kind, array $objects, int $limit, bool $take): array {
 		global $wpdb;
-		$or = [];
-		foreach ($tags as $kind => $objects) {
-			if ($objects) {
-				$or[] = $wpdb->prepare('(kind = %s AND object_id IN (' . implode(',', array_map('intval', $objects)) . '))', (string) $kind);
-			}
+		$objects = array_map('intval', $objects);
+		if (!$objects) {
+			return [];
 		}
-		return $or ? (int) $wpdb->get_var('SELECT COUNT(DISTINCT entry_id) FROM ' . self::tagTable() . ' WHERE ' . implode(' OR ', $or)) : 0; // IDs cast to int.
+		// IDs cast to int; $limit is an int.
+		$rows = (array) $wpdb->get_results($wpdb->prepare('SELECT DISTINCT i.id, i.url, i.hits FROM ' . self::table() . ' i JOIN ' . self::tagTable() . ' t ON t.entry_id = i.id WHERE t.kind = %s AND t.object_id IN (' . implode(',', $objects) . ') ORDER BY i.hits DESC', $kind) . ($limit > 0 ? ' LIMIT ' . $limit : ''), ARRAY_A);
+		if ($take) {
+			self::untag(array_column($rows, 'id'));
+		}
+		return array_column($rows, 'url');
 	}
 
 	/** A page that is gone: drop its row and tags. */

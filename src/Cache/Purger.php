@@ -288,7 +288,7 @@ final class Purger {
 				Preload::restart(Preload::defaultUrls());
 			}
 		} elseif (self::$urls || self::$posts || self::$terms || self::$tags) {
-			$urls = array_values(array_unique(array_merge(array_keys(self::$urls), Index::takeUrls(array_keys(self::$posts), array_keys(self::$terms), self::tags()))));
+			$urls = array_values(array_unique(array_merge(array_keys(self::$urls), Index::takeUrls(array_keys(self::$posts), array_keys(self::$terms)), self::listUrls(true))));
 			// Re-warm what was cached plus the changed posts (new ones too), not guessed pages that may not exist.
 			$warm = array_flip(array_filter(array_map(static fn($id) => (string) get_permalink($id), array_keys(self::$posts))));
 			foreach ($urls as $u) {
@@ -306,18 +306,20 @@ final class Purger {
 		if (!self::$posts && !self::$terms && !self::$tags) {
 			return array_keys(self::$urls);
 		}
-		return array_values(array_unique(array_merge(array_keys(self::$urls), Index::peekUrls(array_keys(self::$posts), array_keys(self::$terms), self::tags()))));
+		return array_values(array_unique(array_merge(array_keys(self::$urls), Index::peekUrls(array_keys(self::$posts), array_keys(self::$terms)), self::listUrls(false))));
 	}
 
-	/** @return array<string,list<int>> */
-	private static function tags(): array {
-		$tags = array_map('array_keys', self::$tags);
+	/** @return list<string> Pages showing the post or comment lists that changed. */
+	private static function listUrls(bool $take): array {
 		// A latest-posts or comments widget in a sidebar tags every page: purging them all on each publish empties the cache.
-		// Over the cap they refresh when they expire; the post, its archives and the home page are still purged by their own tags.
-		if ($tags && Index::countTagged($tags) > (int) apply_filters('mycache_list_purge_cap', self::LIST_PURGE_CAP)) {
-			return [];
+		// Over the cap only the most visited are purged per kind; the rest refresh when they expire. Pages kept until
+		// purged (lifetime 0) never expire, so then all of them go.
+		$cap = \MyHost\MyCache\Settings::get('ttl_days') ? (int) apply_filters('mycache_list_purge_cap', self::LIST_PURGE_CAP) : 0;
+		$urls = [];
+		foreach (self::$tags as $kind => $objects) {
+			$urls = array_merge($urls, Index::listUrls((string) $kind, array_keys($objects), max(0, $cap), $take));
 		}
-		return $tags;
+		return $urls;
 	}
 
 	public static function pendingAll(): bool {
