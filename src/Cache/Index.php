@@ -238,6 +238,25 @@ final class Index {
 		return array_column(self::find($posts, $terms, $tags), 'url');
 	}
 
+	/**
+	 * Pages showing a list of this kind ('l' posts of a type, 'c' recent comments), most visited first.
+	 * $limit 0 = all. With $take their tags are dropped (the pages are being purged).
+	 * @return list<string>
+	 */
+	public static function listUrls(string $kind, array $objects, int $limit, bool $take): array {
+		global $wpdb;
+		$objects = array_map('intval', $objects);
+		if (!$objects) {
+			return [];
+		}
+		// IDs cast to int; $limit is an int.
+		$rows = (array) $wpdb->get_results($wpdb->prepare('SELECT DISTINCT i.id, i.url, i.hits FROM ' . self::table() . ' i JOIN ' . self::tagTable() . ' t ON t.entry_id = i.id WHERE t.kind = %s AND t.object_id IN (' . implode(',', $objects) . ') ORDER BY i.hits DESC', $kind) . ($limit > 0 ? ' LIMIT ' . $limit : ''), ARRAY_A);
+		if ($take) {
+			self::untag(array_column($rows, 'id'));
+		}
+		return array_column($rows, 'url');
+	}
+
 	/** A page that is gone: drop its row and tags. */
 	public static function forgetUrl(string $url): void {
 		global $wpdb;

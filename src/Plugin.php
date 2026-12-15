@@ -12,7 +12,9 @@ final class Plugin {
 
 	public static function boot(): void {
 		add_action('init', static fn() => load_plugin_textdomain('mycache', false, dirname(plugin_basename(MYCACHE_FILE)) . '/languages')); // phpcs:ignore PluginCheck.CodeAnalysis.DiscouragedFunctions.load_plugin_textdomainFound -- translations ship inside the plugin.
-		Updater::register(); // Before the multisite stop: an unsupported site can still get the fix.
+		if (class_exists(Updater::class)) { // The WordPress.org build has no updater (tools/build-org.php).
+			Updater::register(); // Before the multisite stop: an unsupported site can still get the fix.
+		}
 		if (is_multisite()) {
 			// Not supported: the drop-in, wp-config.php, .htaccess and cache folder are shared by every site.
 			add_action('admin_notices', static fn() => current_user_can('activate_plugins') && printf('<div class="notice notice-error"><p>%s</p></div>', esc_html__('MyCache supports single sites only, not multisite networks. Deactivate it.', 'mycache')));
@@ -20,6 +22,7 @@ final class Plugin {
 		}
 		add_action(Preload::HOOK, [Preload::class, 'run']);
 		add_action('mycache_gc', [Preload::class, 'gc']);
+		add_action(Serve\Installer::RECHECK_HOOK, [Serve\Installer::class, 'recheck']);
 
 		Optimize\Optimizer::register();
 		Admin\Health::register(); // Also used by the weekly Site Health cron, not only wp-admin.
@@ -172,7 +175,7 @@ final class Plugin {
 			'strip_query' => $s['strip_query'],
 			'encodings' => $encodings,
 			'harmless_cookies' => self::harmlessCookies(),
-			'rules_version' => 2, // Bump when RulesBuilder output changes: the config hash then rewrites rules on existing sites.
+			'rules_version' => 3, // Bump when RulesBuilder output changes: the config hash then rewrites rules on existing sites.
 		]);
 	}
 
