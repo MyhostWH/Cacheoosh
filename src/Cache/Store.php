@@ -141,7 +141,7 @@ final class Store {
 		if (200 !== http_response_code()) {
 			return 'status';
 		}
-		if (defined('DONOTCACHEPAGE') && DONOTCACHEPAGE) {
+		if (defined('DONOTCACHEPAGE') && DONOTCACHEPAGE && !\MyHost\MyCache\Integrations\CookieBannerPro::owns()) {
 			return 'donotcachepage';
 		}
 		if (function_exists('is_user_logged_in') && is_user_logged_in()) {

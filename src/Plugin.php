@@ -30,6 +30,7 @@ final class Plugin {
 			add_action('plugins_loaded', [Integrations\WooCommerce::class, 'register']); // After WooCommerce itself has loaded.
 			add_action('plugins_loaded', [Integrations\Multilingual::class, 'register']);
 			Integrations\Builders::register();
+			Integrations\CookieBannerPro::register();
 			add_action('init', [Cache\Index::class, 'maybeInstall']); // Tables for sites updated without re-activation.
 			// Any change that affects the generated config or rules rewrites them.
 			add_action('update_option_permalink_structure', [self::class, 'refresh']);
@@ -164,7 +165,7 @@ final class Plugin {
 				$s['woo_filters'] ? \MyHost\MyCache\Integrations\WooCommerce::FILTER_PARAMS : []
 			)))),
 			'variant_cookies' => (array) apply_filters('mycache_variant_cookies', []),
-			'store_skip_cookies' => $cart,
+			'store_skip_cookies' => [...$cart, Integrations\CookieBannerPro::COOKIE],
 			'strip_query' => $s['strip_query'],
 			'encodings' => $encodings,
 			'harmless_cookies' => self::harmlessCookies(),

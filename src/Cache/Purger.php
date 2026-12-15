@@ -37,7 +37,7 @@ final class Purger {
 		add_action('woocommerce_variation_set_stock_status', [self::class, 'onPostId']);
 
 		$all = [self::class, 'all'];
-		foreach (['switch_theme', 'customize_save_after', 'wp_update_nav_menu', 'update_option_sidebars_widgets', 'permalink_structure_changed', 'update_option_blogname', 'update_option_blogdescription', 'update_option_blog_public', 'update_option_show_on_front', 'update_option_page_on_front', 'update_option_page_for_posts', 'update_option_posts_per_page', 'update_option_woocommerce_currency', 'update_option_woocommerce_tax_display_shop', 'update_option_woocommerce_prices_include_tax', 'activated_plugin', 'deactivated_plugin', 'attachment_updated', 'elementor/core/files/clear_cache', 'mycache_purge_all'] as $hook) {
+		foreach (['switch_theme', 'customize_save_after', 'wp_update_nav_menu', 'update_option_sidebars_widgets', 'permalink_structure_changed', 'update_option_blogname', 'update_option_blogdescription', 'update_option_blog_public', 'update_option_show_on_front', 'update_option_page_on_front', 'update_option_page_for_posts', 'update_option_posts_per_page', 'update_option_woocommerce_currency', 'update_option_woocommerce_tax_display_shop', 'update_option_woocommerce_prices_include_tax', 'activated_plugin', 'deactivated_plugin', 'attachment_updated', 'elementor/core/files/clear_cache', 'update_option_cbp_settings', 'mycache_purge_all'] as $hook) {
 			add_action($hook, $all);
 		}
 		// Widget text lives in widget_* options; sidebars_widgets only changes when widgets move.
