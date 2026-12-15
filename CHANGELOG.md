@@ -2,6 +2,13 @@
 
 All notable changes to MyCache. Versions follow [semantic versioning](https://semver.org/).
 
+## 0.2.16 - 2026-12-16
+
+- TURBO on LiteSpeed: when the server takes a while to load the new rules, MyCache now checks again in the background and switches to TURBO by itself.
+- TURBO on Apache and LiteSpeed: works on sites using a non-standard port, and cached pages send the same character set as other pages.
+- Turning the cache off and on again no longer drops the WP_CACHE line from wp-config.php.
+- On large sites with a latest-posts or comments widget on every page, publishing refreshes the most visited pages instead of all of them.
+
 ## 0.2.15 - 2026-12-15
 
 - Database cleanup reminds you to back up the database, on the Database tab and before each clean.
