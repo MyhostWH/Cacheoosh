@@ -12,7 +12,9 @@ final class Plugin {
 
 	public static function boot(): void {
 		add_action('init', static fn() => load_plugin_textdomain('mycache', false, dirname(plugin_basename(MYCACHE_FILE)) . '/languages')); // phpcs:ignore PluginCheck.CodeAnalysis.DiscouragedFunctions.load_plugin_textdomainFound -- translations ship inside the plugin.
-		Updater::register(); // Before the multisite stop: an unsupported site can still get the fix.
+		if (class_exists(Updater::class)) { // The WordPress.org build has no updater (tools/build-org.php).
+			Updater::register(); // Before the multisite stop: an unsupported site can still get the fix.
+		}
 		if (is_multisite()) {
 			// Not supported: the drop-in, wp-config.php, .htaccess and cache folder are shared by every site.
 			add_action('admin_notices', static fn() => current_user_can('activate_plugins') && printf('<div class="notice notice-error"><p>%s</p></div>', esc_html__('MyCache supports single sites only, not multisite networks. Deactivate it.', 'mycache')));

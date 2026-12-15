@@ -238,6 +238,18 @@ final class Index {
 		return array_column(self::find($posts, $terms, $tags), 'url');
 	}
 
+	/** @param array<string,list<int>> $tags Pages carrying any of these tags. */
+	public static function countTagged(array $tags): int {
+		global $wpdb;
+		$or = [];
+		foreach ($tags as $kind => $objects) {
+			if ($objects) {
+				$or[] = $wpdb->prepare('(kind = %s AND object_id IN (' . implode(',', array_map('intval', $objects)) . '))', (string) $kind);
+			}
+		}
+		return $or ? (int) $wpdb->get_var('SELECT COUNT(DISTINCT entry_id) FROM ' . self::tagTable() . ' WHERE ' . implode(' OR ', $or)) : 0; // IDs cast to int.
+	}
+
 	/** A page that is gone: drop its row and tags. */
 	public static function forgetUrl(string $url): void {
 		global $wpdb;

@@ -105,6 +105,7 @@ final class Purger {
 
 	/** Most posts an author change purges one by one; more purge everything. */
 	public const AUTHOR_POSTS_CAP = 200;
+	public const LIST_PURGE_CAP = 500;
 
 	/** The author archive, plus the author's posts when the name or URL they print changed (not the bio: wp_update_user() always passes it). */
 	public static function onProfile(mixed $id, mixed $old = null): void {
@@ -310,7 +311,13 @@ final class Purger {
 
 	/** @return array<string,list<int>> */
 	private static function tags(): array {
-		return array_map('array_keys', self::$tags);
+		$tags = array_map('array_keys', self::$tags);
+		// A latest-posts or comments widget in a sidebar tags every page: purging them all on each publish empties the cache.
+		// Over the cap they refresh when they expire; the post, its archives and the home page are still purged by their own tags.
+		if ($tags && Index::countTagged($tags) > (int) apply_filters('mycache_list_purge_cap', self::LIST_PURGE_CAP)) {
+			return [];
+		}
+		return $tags;
 	}
 
 	public static function pendingAll(): bool {

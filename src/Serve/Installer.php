@@ -56,7 +56,8 @@ final class Installer {
 			return self::failWrite($wasOn, __('Could not write wp-content/advanced-cache.php.', 'mycache'));
 		}
 
-		if (!(defined('WP_CACHE') && WP_CACHE) && !self::addWpCache()) {
+		// The constant stays defined after disable() took the line out earlier in this request.
+		if ((!(defined('WP_CACHE') && WP_CACHE) || self::$removedWpCache) && !self::addWpCache()) {
 			$msg[] = __('Add this line to wp-config.php, above "That\'s all, stop editing!":', 'mycache') . ' ' . self::WPCONFIG_LINE;
 		}
 
@@ -151,6 +152,8 @@ final class Installer {
 		return 1 === $count && is_string($new) ? $new : null;
 	}
 
+	private static bool $removedWpCache = false;
+
 	private static function removeWpCache(): void {
 		$file = self::wpConfigPath();
 		if (!$file || !wp_is_writable($file)) {
@@ -158,7 +161,7 @@ final class Installer {
 		}
 		$src = (string) file_get_contents($file);
 		if (str_contains($src, self::WPCONFIG_LINE)) {
-			FileStore::atomicWrite($file, str_replace(self::WPCONFIG_LINE . "\n", '', $src));
+			self::$removedWpCache = FileStore::atomicWrite($file, str_replace(self::WPCONFIG_LINE . "\n", '', $src));
 		}
 	}
 

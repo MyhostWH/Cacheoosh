@@ -9,7 +9,6 @@
  * License:           GPL-2.0-or-later
  * Text Domain:       mycache
  * Domain Path:       /languages
- * Update URI:        https://github.com/MyhostWH/MyCache
  */
 
 declare(strict_types=1);
