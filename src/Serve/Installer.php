@@ -17,7 +17,6 @@ final class Installer {
 	public const DROPIN_SIGNATURE = 'MyCache advanced-cache';
 	public const WPCONFIG_LINE = "define( 'WP_CACHE', true ); // Added by MyCache";
 	private const MARK_BEGIN = '# BEGIN MyCache';
-	/** LiteSpeed loads a changed .htaccess on its own schedule (seconds to minutes): checked again in the background. */
 	/**
 	 * .htaccess blocks other cache plugins leave behind when removed without being deactivated first: they can
 	 * serve that plugin's stale cache files before our rules, or keep PHP running after visitors leave (noabort).
@@ -26,10 +25,11 @@ final class Installer {
 	private const LEFTOVER_BLOCKS = [
 		'(NON_)?LSCACHE' => 'litespeed-cache/litespeed-cache.php',
 		'WP Rocket' => 'wp-rocket/wp-rocket.php',
-		'W3TC[^\n]*' => 'w3-total-cache/w3-total-cache.php',
+		'W3TC[^\r\n]*' => 'w3-total-cache/w3-total-cache.php',
 		'WPSuperCache' => 'wp-super-cache/wp-cache.php',
 		'(Gzip|LBC)?WpFastestCache' => 'wp-fastest-cache/wpFastestCache.php',
 	];
+	/** LiteSpeed loads a changed .htaccess on its own schedule (seconds to minutes): checked again in the background. */
 	public const RECHECK_HOOK = 'mycache_turbo_recheck';
 	public const RECHECKS = 4;
 	private const RECHECK_DELAYS = [1 => MINUTE_IN_SECONDS, 2 => 5 * MINUTE_IN_SECONDS, 3 => 15 * MINUTE_IN_SECONDS, 4 => 30 * MINUTE_IN_SECONDS];
@@ -217,7 +217,13 @@ final class Installer {
 		}
 		$before = is_file($file) ? (string) file_get_contents($file) : '';
 		$rest = self::stripLeftovers(self::stripBlock($before));
-		$block = self::MARK_BEGIN . "\n" . RulesBuilder::root(Plugin::runtimeConfig()) . "\n" . self::MARK_END . "\n\n";
+		$cfg = Plugin::runtimeConfig();
+		if (self::isLiteSpeed()) {
+			// OpenLiteSpeed ignores AddEncoding (gzip bytes without Content-Encoding), and rules LiteSpeed loads after the
+			// self-test are never checked for it. LiteSpeed compresses pages itself, so the rules serve plain copies only.
+			$cfg['encodings'] = [];
+		}
+		$block = self::MARK_BEGIN . "\n" . RulesBuilder::root($cfg) . "\n" . self::MARK_END . "\n\n";
 		FileStore::atomicWrite($file, $block . $rest);
 
 		$test = SelfTest::run();
@@ -247,8 +253,11 @@ final class Installer {
 
 	/** LiteSpeed serving the drop-in (so PHP and the cache work) without our rules yet. */
 	private static function loadsRulesLater(): bool {
-		$sw = sanitize_text_field(wp_unslash((string) ($_SERVER['SERVER_SOFTWARE'] ?? '')));
-		return str_contains($sw, 'LiteSpeed') && 'HIT-FAST' === SelfTest::$got && !SelfTest::$phpHeaders;
+		return self::isLiteSpeed() && 'HIT-FAST' === SelfTest::$got && !SelfTest::$phpHeaders;
+	}
+
+	private static function isLiteSpeed(): bool {
+		return str_contains(sanitize_text_field(wp_unslash((string) ($_SERVER['SERVER_SOFTWARE'] ?? ''))), 'LiteSpeed');
 	}
 
 	/** Background check after LiteSpeed was slow to load the rules: TURBO once it serves them, rules gone after the last try. */
@@ -282,10 +291,11 @@ final class Installer {
 	}
 
 	private static function stripLeftovers(string $src): string {
-		$active = (array) get_option('active_plugins', []);
+		$active = array_map('basename', (array) get_option('active_plugins', [])); // By file name: the folder may be renamed.
 		foreach (self::LEFTOVER_BLOCKS as $mark => $plugin) {
-			if (!in_array($plugin, $active, true)) {
-				$src = (string) preg_replace('~^# BEGIN (' . $mark . ')\R.*?^# END \1\R*~ms', '', $src);
+			if (!in_array(basename($plugin), $active, true)) {
+				// WP Rocket adds its version to the BEGIN line only.
+				$src = (string) preg_replace('~^# BEGIN (' . $mark . ')[^\r\n]*\R.*?^# END \1[^\r\n]*\R*~ms', '', $src);
 			}
 		}
 		return $src;
