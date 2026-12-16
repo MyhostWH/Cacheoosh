@@ -205,7 +205,7 @@ final class Admin {
 		</section>
 
 		<?php if ($st['enabled']) : ?>
-			<?php foreach (array_filter([Health::writeFailed(), ...Health::blockers()]) as $warning) : ?>
+			<?php foreach (array_filter([Health::writeFailed(), Health::turboWarning(), ...Health::blockers()]) as $warning) : ?>
 				<p class="mc-note is-warn"><?php echo esc_html($warning); ?></p>
 			<?php endforeach; ?>
 		<?php endif; ?>

@@ -201,6 +201,11 @@ final class Installer {
 
 	/** Returns a status message. */
 	private static function installRules(): string {
+		// A new run: checks left from an earlier one stop (Installer::recheck compares the run).
+		wp_unschedule_hook(self::RECHECK_HOOK);
+		delete_option('mycache_turbo_gave_up');
+		$run = (int) get_option('mycache_turbo_run', 0) + 1;
+		update_option('mycache_turbo_run', $run, false);
 		if (!\MyHost\MyCache\Settings::get('turbo')) {
 			self::removeRules();
 			update_option('mycache_serve_path', 'dropin', false);
@@ -233,10 +238,9 @@ final class Installer {
 			return __('The fast-path rules could not be verified, so they were removed. Pages are served by the PHP drop-in.', 'mycache');
 		}
 		update_option('mycache_serve_path', $test, false);
-		wp_unschedule_hook(self::RECHECK_HOOK);
 		if ('htaccess' !== $test && self::loadsRulesLater()) {
 			// The drop-in already serves (HIT-FAST): the rules are fine, the server has not loaded them yet.
-			wp_schedule_single_event(time() + self::RECHECK_DELAYS[1], self::RECHECK_HOOK, [1]);
+			wp_schedule_single_event(time() + self::RECHECK_DELAYS[1], self::RECHECK_HOOK, [1, $run]);
 			return __('TURBO rules are written, but LiteSpeed has not loaded them yet (this can take a few minutes). Pages are served by the PHP drop-in meanwhile; MyCache checks again and switches to TURBO by itself.', 'mycache');
 		}
 		if ('htaccess' !== $test) {
@@ -261,22 +265,34 @@ final class Installer {
 	}
 
 	/** Background check after LiteSpeed was slow to load the rules: TURBO once it serves them, rules gone after the last try. */
-	public static function recheck(int $n): void {
+	public static function recheck(int $n, int $run = 0): void {
 		$file = self::htaccessPath();
-		if (!Settings::get('enabled') || !Settings::get('turbo') || 'htaccess' === get_option('mycache_serve_path') || !is_file($file) || !str_contains((string) file_get_contents($file), self::MARK_BEGIN)) {
+		if (self::recheckStale($run) || !is_file($file) || !str_contains((string) file_get_contents($file), self::MARK_BEGIN)) {
 			return; // Turned off, switched already, or the rules were changed since.
 		}
 		$test = SelfTest::run();
+		if (self::recheckStale($run)) {
+			return; // Changed by another request while the test ran (a few seconds).
+		}
 		if ('htaccess' === $test) {
 			update_option('mycache_serve_path', 'htaccess', false);
 			return;
 		}
 		if ('error' !== $test && 'HIT-FAST' === SelfTest::$got && $n < self::RECHECKS) {
-			wp_schedule_single_event(time() + self::RECHECK_DELAYS[$n + 1], self::RECHECK_HOOK, [$n + 1]);
+			wp_schedule_single_event(time() + self::RECHECK_DELAYS[$n + 1], self::RECHECK_HOOK, [$n + 1, $run]);
 			return;
 		}
 		self::removeRules(); // Never loaded, or the site broke: back to the drop-in only.
 		update_option('mycache_serve_path', 'dropin', false);
+		update_option('mycache_turbo_gave_up', time(), false); // Shown on the dashboard (Health::turboWarning).
+	}
+
+	/** Cache or TURBO turned off, TURBO already on, or a newer setup run started: options read fresh, another request may have changed them. */
+	private static function recheckStale(int $run): bool {
+		foreach (['alloptions', 'notoptions', Settings::OPTION, 'mycache_serve_path', 'mycache_turbo_run'] as $key) {
+			wp_cache_delete($key, 'options');
+		}
+		return !Settings::get('enabled') || !Settings::get('turbo') || 'htaccess' === get_option('mycache_serve_path') || $run !== (int) get_option('mycache_turbo_run', 0);
 	}
 
 	private static function removeRules(): void {

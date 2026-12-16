@@ -22,7 +22,7 @@ final class Plugin {
 		}
 		add_action(Preload::HOOK, [Preload::class, 'run']);
 		add_action('mycache_gc', [Preload::class, 'gc']);
-		add_action(Serve\Installer::RECHECK_HOOK, [Serve\Installer::class, 'recheck']);
+		add_action(Serve\Installer::RECHECK_HOOK, [Serve\Installer::class, 'recheck'], 10, 2);
 
 		Optimize\Optimizer::register();
 		Admin\Health::register(); // Also used by the weekly Site Health cron, not only wp-admin.
@@ -78,7 +78,7 @@ final class Plugin {
 
 	/** The options Installer::disable(true) leaves behind. */
 	public static function forgetOptions(): void {
-		foreach (['mycache_no_gz', 'mycache_disk_report', 'mycache_config_hash', 'mycache_refresh_key', 'mycache_gc_cursor', 'mycache_gc_ran', 'mycache_wizard_done', 'mycache_last_purge'] as $option) {
+		foreach (['mycache_no_gz', 'mycache_disk_report', 'mycache_config_hash', 'mycache_refresh_key', 'mycache_gc_cursor', 'mycache_gc_ran', 'mycache_wizard_done', 'mycache_last_purge', 'mycache_turbo_run', 'mycache_turbo_gave_up'] as $option) {
 			delete_option($option);
 		}
 	}
