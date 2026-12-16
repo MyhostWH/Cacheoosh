@@ -18,6 +18,18 @@ final class Installer {
 	public const WPCONFIG_LINE = "define( 'WP_CACHE', true ); // Added by MyCache";
 	private const MARK_BEGIN = '# BEGIN MyCache';
 	/** LiteSpeed loads a changed .htaccess on its own schedule (seconds to minutes): checked again in the background. */
+	/**
+	 * .htaccess blocks other cache plugins leave behind when removed without being deactivated first: they can
+	 * serve that plugin's stale cache files before our rules, or keep PHP running after visitors leave (noabort).
+	 * Block marker (regex) => the plugin that owns it; removed only while that plugin is not active.
+	 */
+	private const LEFTOVER_BLOCKS = [
+		'(NON_)?LSCACHE' => 'litespeed-cache/litespeed-cache.php',
+		'WP Rocket' => 'wp-rocket/wp-rocket.php',
+		'W3TC[^\n]*' => 'w3-total-cache/w3-total-cache.php',
+		'WPSuperCache' => 'wp-super-cache/wp-cache.php',
+		'(Gzip|LBC)?WpFastestCache' => 'wp-fastest-cache/wpFastestCache.php',
+	];
 	public const RECHECK_HOOK = 'mycache_turbo_recheck';
 	public const RECHECKS = 4;
 	private const RECHECK_DELAYS = [1 => MINUTE_IN_SECONDS, 2 => 5 * MINUTE_IN_SECONDS, 3 => 15 * MINUTE_IN_SECONDS, 4 => 30 * MINUTE_IN_SECONDS];
@@ -204,8 +216,9 @@ final class Installer {
 			return __('.htaccess is not writable: pages are served by the PHP drop-in.', 'mycache');
 		}
 		$before = is_file($file) ? (string) file_get_contents($file) : '';
+		$rest = self::stripLeftovers(self::stripBlock($before));
 		$block = self::MARK_BEGIN . "\n" . RulesBuilder::root(Plugin::runtimeConfig()) . "\n" . self::MARK_END . "\n\n";
-		FileStore::atomicWrite($file, $block . self::stripBlock($before));
+		FileStore::atomicWrite($file, $block . $rest);
 
 		$test = SelfTest::run();
 		if ('error' === $test) {
@@ -221,7 +234,7 @@ final class Installer {
 			return __('TURBO rules are written, but LiteSpeed has not loaded them yet (this can take a few minutes). Pages are served by the PHP drop-in meanwhile; MyCache checks again and switches to TURBO by itself.', 'mycache');
 		}
 		if ('htaccess' !== $test) {
-			FileStore::atomicWrite($file, self::stripBlock($before)); // Unused rules only add risk (and WP-CLI guesses Apache from any .htaccess).
+			FileStore::atomicWrite($file, $rest); // Unused rules only add risk (and WP-CLI guesses Apache from any .htaccess).
 			if (SelfTest::$phpHeaders) {
 				return __('The site sends security headers (such as Content-Security-Policy or X-Frame-Options) from PHP. Only the PHP drop-in can repeat them on cached pages, so it serves them. To use TURBO, set these headers in the web server configuration instead.', 'mycache');
 			}
@@ -266,6 +279,16 @@ final class Installer {
 			}
 		}
 		delete_option('mycache_serve_path');
+	}
+
+	private static function stripLeftovers(string $src): string {
+		$active = (array) get_option('active_plugins', []);
+		foreach (self::LEFTOVER_BLOCKS as $mark => $plugin) {
+			if (!in_array($plugin, $active, true)) {
+				$src = (string) preg_replace('~^# BEGIN (' . $mark . ')\R.*?^# END \1\R*~ms', '', $src);
+			}
+		}
+		return $src;
 	}
 
 	private static function stripBlock(string $src): string {
