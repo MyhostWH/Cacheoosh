@@ -153,12 +153,16 @@ final class Plugin {
 		$cfg = @include FileStore::root() . '/config/config.php';
 		$stored = is_array($cfg) ? (array) ($cfg['purge_at'] ?? []) : [];
 		// A passed time the drop-in still holds counts even when the filter has moved on to the next one.
-		if ((new Runtime(['purge_at' => array_merge($stored, $times), 'base' => FileStore::pages()]))->purgeDue(time())) {
+		$due = (new Runtime(['purge_at' => array_merge($stored, $times), 'base' => FileStore::pages()]))->purgeDue(time());
+		// Once per time per minute: if the .purged marker cannot be written, every request would purge again.
+		if ($due && (int) get_transient('mycache_purge_due') !== $due) {
+			set_transient('mycache_purge_due', $due, MINUTE_IN_SECONDS);
 			Purger::purgeAllNow(); // Before the config loses that time: a crash in between must not serve stale pages again.
 		}
-		if (is_array($cfg) && $stored !== $times) {
-			// Only this key, so it is safe on visitor requests (unlike syncConfig): the rest may depend on admin-only filters.
-			// The filter must return fixed times: a value that changes per request rewrites this file every time.
+		// Admins and cron only (cron also runs after visitor misses): a visitor request where the filter is missing
+		// must not wipe the times, and must not race an admin's full config write. Only this key changes.
+		// The filter must return fixed times: a value that changes per request rewrites this file every time.
+		if (is_array($cfg) && $stored !== $times && ((is_admin() && current_user_can('manage_options')) || wp_doing_cron())) {
 			$cfg['purge_at'] = $times;
 			Installer::writeConfigFile($cfg);
 		}

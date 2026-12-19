@@ -85,7 +85,21 @@ final class Runtime {
 				$cut = (int) $t;
 			}
 		}
-		return $cut > 0 && (int) @filemtime(dirname((string) $this->cfg['base']) . '/.purged') < $cut ? $cut : 0;
+		if (0 === $cut) {
+			return 0;
+		}
+		$purged = (int) @filemtime(dirname((string) $this->cfg['base']) . '/.purged');
+		return $purged < $cut || $purged > $now ? $cut : 0; // A marker from the future (clock fault) proves nothing.
+	}
+
+	/** True when a purge time falls after a render started ($from, whole seconds) and has passed by $now. */
+	public static function passedSince(array $times, int $from, int $now): bool {
+		foreach ($times as $t) {
+			if ((int) $t > $from && (int) $t <= $now) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** Preload's secret header: re-render and store even though the copy is still fresh. */
