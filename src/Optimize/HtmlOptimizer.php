@@ -274,7 +274,7 @@ final class HtmlOptimizer {
 		if (false === $pos) {
 			return $html;
 		}
-		$js = trim((string) file_get_contents(dirname(__DIR__, 2) . '/assets/front/delay.js'));
+		$js = JsMinifier::minify(trim((string) file_get_contents(dirname(__DIR__, 2) . '/assets/front/delay.js'))); // Readable file, small inline copy.
 		$tag = wp_get_inline_script_tag($js, ['id' => 'mycache-delay', 'data-timeout' => (string) max(0, $timeout)]);
 		return substr($html, 0, $pos) . $tag . substr($html, $pos);
 	}
@@ -301,7 +301,7 @@ final class HtmlOptimizer {
 		if (false === $pos) {
 			return $html;
 		}
-		$js = trim((string) file_get_contents(dirname(__DIR__, 2) . '/assets/front/' . $file));
+		$js = JsMinifier::minify(trim((string) file_get_contents(dirname(__DIR__, 2) . '/assets/front/' . $file)));
 		return substr($html, 0, $pos) . wp_get_inline_script_tag($js, ['id' => $id, 'data-no-delay' => true]) . substr($html, $pos);
 	}
 

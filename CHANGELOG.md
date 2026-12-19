@@ -43,23 +43,6 @@ All notable changes to MyCache. Versions follow [semantic versioning](https://se
 - Code cleanup to WordPress coding standards; readme.txt added.
 - Pages whose address contains an apostrophe are now served from the fast path.
 
-## 0.2.10 - 2026-12-15
-
-- Update check test release. No code changes.
-
-## 0.2.9 - 2026-12-15
-
-- New versions show up in Dashboard - Updates on the next check, not up to 12 hours later.
-
-## 0.2.8 - 2026-12-15
-
-- Updater improvements.
-- Plugin icon in Dashboard - Updates.
-
-## 0.2.7 - 2026-12-15
-
-- Updater improvements.
-
 ## 0.2.6 - 2026-12-15
 
 - Background videos wait for a real touch, wheel, click, key or mouse move. A scroll made by the page, the browser or a speed-test tool no longer starts them.
@@ -67,29 +50,19 @@ All notable changes to MyCache. Versions follow [semantic versioning](https://se
 ## 0.2.5 - 2026-12-15
 
 - New option "Elementor background videos after first interaction" (Optimize → Images and media). Background videos start after the visitor first scrolls, taps or moves the mouse, instead of loading during page load.
-- Updates show on shared hosting: MyCache no longer uses the GitHub API, whose hourly limit is shared by every site on the server.
 
 ## 0.2.4 - 2026-12-15
 
 - Switching to TURBO saves on the first click: the setup check retries for a few seconds while the page is saved and the web server reloads its rules. If it still fails, the message shows the test result.
 
-## 0.2.3 - 2026-12-15
-
-- "Check again" in Dashboard → Updates now finds a new MyCache release at once, instead of up to 12 hours later.
-
 ## 0.2.2 - 2026-12-15
 
 - Works with Cookie Banner Pro's Deep Blocking: pages are cached again. Its "do not cache" flag is ignored when only that plugin set it, because MyCache saves the page after the trackers are blocked. Pages built for a visitor who already made a consent choice are never saved, and saving the plugin's settings clears the cache.
-
-## 0.2.1 - 2026-12-14
-
-- The Plugins page now shows "Enable auto-updates" for MyCache, so updates can install by themselves.
 
 ## 0.2.0 - 2026-12-14
 
 First public release (experimental).
 
-- Updates come from GitHub releases and show in Dashboard → Updates.
 - "Experimental" notice on every MyCache screen and in the setup wizard.
 - TURBO works on LiteSpeed behind Cloudflare: the setup check no longer fails at random on compressed pages.
 - TURBO rules stop serving when the plugin folder is deleted (for example by FTP).

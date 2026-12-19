@@ -35,6 +35,19 @@ No. Caching stays off until you turn it on.
 
 Deactivate and delete the plugin. MyCache removes its cache, its server rules and its settings.
 
+== External services ==
+
+MyCache does not send data about your site or its visitors to MyCache or any analytics service. Two optional features, both off by default, connect to Google services:
+
+* **Host Google Fonts on this site** (Optimize settings). When your theme or plugins already load Google Fonts, your server downloads those stylesheets from fonts.googleapis.com and the font files from fonts.gstatic.com once, in the background, and then serves them itself. Only the font URLs your site already uses are requested; no visitor data is sent. Google's [terms](https://policies.google.com/terms) and [privacy policy](https://policies.google.com/privacy) apply.
+* **YouTube preview images** (Optimize settings). Instead of the full YouTube player, visitors' browsers load the video's thumbnail from i.ytimg.com, and the player from YouTube only when they click play. The visitor's browser sends the request (with its IP address) to Google, as the YouTube embed already on the page would. Google's [terms](https://policies.google.com/terms) and [privacy policy](https://policies.google.com/privacy) apply.
+
+The setup and status checks request pages of your own site (a loopback request) to verify that caching works. Nothing is sent elsewhere.
+
+== Credits ==
+
+The admin pages use the Rubik font by The Rubik Project Authors, licensed under the SIL Open Font License 1.1 (assets/admin/fonts/OFL.txt).
+
 == Changelog ==
 
 See CHANGELOG.md in the plugin folder.
