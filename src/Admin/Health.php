@@ -50,6 +50,13 @@ final class Health {
 			: '';
 	}
 
+	/** LiteSpeed never loaded the TURBO rules within the background checks (Installer::recheck): '' otherwise. */
+	public static function turboWarning(): string {
+		return Settings::get('enabled') && get_option('mycache_turbo_gave_up') && 'htaccess' !== get_option('mycache_serve_path')
+			? __('LiteSpeed did not load the TURBO rules within 30 minutes, so they were removed and pages are served by the PHP drop-in. Click TURBO to try again, or ask your host whether .htaccess changes are applied.', 'mycache')
+			: '';
+	}
+
 	/**
 	 * Settings of other plugins that stop every page from being stored (shown on the dashboard too).
 	 * @return list<string>

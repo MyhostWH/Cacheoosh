@@ -17,6 +17,18 @@ final class Installer {
 	public const DROPIN_SIGNATURE = 'MyCache advanced-cache';
 	public const WPCONFIG_LINE = "define( 'WP_CACHE', true ); // Added by MyCache";
 	private const MARK_BEGIN = '# BEGIN MyCache';
+	/**
+	 * .htaccess blocks other cache plugins leave behind when removed without being deactivated first: they can
+	 * serve that plugin's stale cache files before our rules, or keep PHP running after visitors leave (noabort).
+	 * Block marker (regex) => the plugin that owns it; removed only while that plugin is not active.
+	 */
+	private const LEFTOVER_BLOCKS = [
+		'(NON_)?LSCACHE' => 'litespeed-cache/litespeed-cache.php',
+		'WP Rocket' => 'wp-rocket/wp-rocket.php',
+		'W3TC[^\r\n]*' => 'w3-total-cache/w3-total-cache.php',
+		'WPSuperCache' => 'wp-super-cache/wp-cache.php',
+		'(Gzip|LBC)?WpFastestCache' => 'wp-fastest-cache/wpFastestCache.php',
+	];
 	/** LiteSpeed loads a changed .htaccess on its own schedule (seconds to minutes): checked again in the background. */
 	public const RECHECK_HOOK = 'mycache_turbo_recheck';
 	public const RECHECKS = 4;
@@ -84,6 +96,7 @@ final class Installer {
 		Preload::clear();
 		wp_clear_scheduled_hook('mycache_gc');
 		wp_unschedule_hook(\MyHost\MyCache\Cache\Purger::REWARM_HOOK);
+		wp_unschedule_hook(\MyHost\MyCache\Cache\Purger::COMMENT_LISTS_HOOK);
 		wp_unschedule_hook(self::RECHECK_HOOK);
 		wp_unschedule_hook(\MyHost\MyCache\Optimize\Fonts::HOOK);
 		wp_unschedule_hook(\MyHost\MyCache\Integrations\WooCommerce::SALE_HOOK); // Per-product events (with args).
@@ -189,6 +202,11 @@ final class Installer {
 
 	/** Returns a status message. */
 	private static function installRules(): string {
+		// A new run: checks left from an earlier one stop (Installer::recheck compares the run).
+		wp_unschedule_hook(self::RECHECK_HOOK);
+		delete_option('mycache_turbo_gave_up');
+		$run = (int) get_option('mycache_turbo_run', 0) + 1;
+		update_option('mycache_turbo_run', $run, false);
 		if (!\MyHost\MyCache\Settings::get('turbo')) {
 			self::removeRules();
 			update_option('mycache_serve_path', 'dropin', false);
@@ -204,8 +222,15 @@ final class Installer {
 			return __('.htaccess is not writable: pages are served by the PHP drop-in.', 'mycache');
 		}
 		$before = is_file($file) ? (string) file_get_contents($file) : '';
-		$block = self::MARK_BEGIN . "\n" . RulesBuilder::root(Plugin::runtimeConfig()) . "\n" . self::MARK_END . "\n\n";
-		FileStore::atomicWrite($file, $block . self::stripBlock($before));
+		$rest = self::stripLeftovers(self::stripBlock($before));
+		$cfg = Plugin::runtimeConfig();
+		if (self::isLiteSpeed()) {
+			// OpenLiteSpeed ignores AddEncoding (gzip bytes without Content-Encoding), and rules LiteSpeed loads after the
+			// self-test are never checked for it. LiteSpeed compresses pages itself, so the rules serve plain copies only.
+			$cfg['encodings'] = [];
+		}
+		$block = self::MARK_BEGIN . "\n" . RulesBuilder::root($cfg) . "\n" . self::MARK_END . "\n\n";
+		FileStore::atomicWrite($file, $block . $rest);
 
 		$test = SelfTest::run();
 		if ('error' === $test) {
@@ -214,14 +239,13 @@ final class Installer {
 			return __('The fast-path rules could not be verified, so they were removed. Pages are served by the PHP drop-in.', 'mycache');
 		}
 		update_option('mycache_serve_path', $test, false);
-		wp_unschedule_hook(self::RECHECK_HOOK);
 		if ('htaccess' !== $test && self::loadsRulesLater()) {
 			// The drop-in already serves (HIT-FAST): the rules are fine, the server has not loaded them yet.
-			wp_schedule_single_event(time() + self::RECHECK_DELAYS[1], self::RECHECK_HOOK, [1]);
+			wp_schedule_single_event(time() + self::RECHECK_DELAYS[1], self::RECHECK_HOOK, [1, $run]);
 			return __('TURBO rules are written, but LiteSpeed has not loaded them yet (this can take a few minutes). Pages are served by the PHP drop-in meanwhile; MyCache checks again and switches to TURBO by itself.', 'mycache');
 		}
 		if ('htaccess' !== $test) {
-			FileStore::atomicWrite($file, self::stripBlock($before)); // Unused rules only add risk (and WP-CLI guesses Apache from any .htaccess).
+			FileStore::atomicWrite($file, $rest); // Unused rules only add risk (and WP-CLI guesses Apache from any .htaccess).
 			if (SelfTest::$phpHeaders) {
 				return __('The site sends security headers (such as Content-Security-Policy or X-Frame-Options) from PHP. Only the PHP drop-in can repeat them on cached pages, so it serves them. To use TURBO, set these headers in the web server configuration instead.', 'mycache');
 			}
@@ -234,27 +258,42 @@ final class Installer {
 
 	/** LiteSpeed serving the drop-in (so PHP and the cache work) without our rules yet. */
 	private static function loadsRulesLater(): bool {
-		$sw = sanitize_text_field(wp_unslash((string) ($_SERVER['SERVER_SOFTWARE'] ?? '')));
-		return str_contains($sw, 'LiteSpeed') && 'HIT-FAST' === SelfTest::$got && !SelfTest::$phpHeaders;
+		return self::isLiteSpeed() && 'HIT-FAST' === SelfTest::$got && !SelfTest::$phpHeaders;
+	}
+
+	private static function isLiteSpeed(): bool {
+		return str_contains(sanitize_text_field(wp_unslash((string) ($_SERVER['SERVER_SOFTWARE'] ?? ''))), 'LiteSpeed');
 	}
 
 	/** Background check after LiteSpeed was slow to load the rules: TURBO once it serves them, rules gone after the last try. */
-	public static function recheck(int $n): void {
+	public static function recheck(int $n, int $run = 0): void {
 		$file = self::htaccessPath();
-		if (!Settings::get('enabled') || !Settings::get('turbo') || 'htaccess' === get_option('mycache_serve_path') || !is_file($file) || !str_contains((string) file_get_contents($file), self::MARK_BEGIN)) {
+		if (self::recheckStale($run) || !is_file($file) || !str_contains((string) file_get_contents($file), self::MARK_BEGIN)) {
 			return; // Turned off, switched already, or the rules were changed since.
 		}
 		$test = SelfTest::run();
+		if (self::recheckStale($run)) {
+			return; // Changed by another request while the test ran (a few seconds).
+		}
 		if ('htaccess' === $test) {
 			update_option('mycache_serve_path', 'htaccess', false);
 			return;
 		}
 		if ('error' !== $test && 'HIT-FAST' === SelfTest::$got && $n < self::RECHECKS) {
-			wp_schedule_single_event(time() + self::RECHECK_DELAYS[$n + 1], self::RECHECK_HOOK, [$n + 1]);
+			wp_schedule_single_event(time() + self::RECHECK_DELAYS[$n + 1], self::RECHECK_HOOK, [$n + 1, $run]);
 			return;
 		}
 		self::removeRules(); // Never loaded, or the site broke: back to the drop-in only.
 		update_option('mycache_serve_path', 'dropin', false);
+		update_option('mycache_turbo_gave_up', time(), false); // Shown on the dashboard (Health::turboWarning).
+	}
+
+	/** Cache or TURBO turned off, TURBO already on, or a newer setup run started: options read fresh, another request may have changed them. */
+	private static function recheckStale(int $run): bool {
+		foreach (['alloptions', 'notoptions', Settings::OPTION, 'mycache_serve_path', 'mycache_turbo_run'] as $key) {
+			wp_cache_delete($key, 'options');
+		}
+		return !Settings::get('enabled') || !Settings::get('turbo') || 'htaccess' === get_option('mycache_serve_path') || $run !== (int) get_option('mycache_turbo_run', 0);
 	}
 
 	private static function removeRules(): void {
@@ -266,6 +305,17 @@ final class Installer {
 			}
 		}
 		delete_option('mycache_serve_path');
+	}
+
+	private static function stripLeftovers(string $src): string {
+		$active = array_map('basename', (array) get_option('active_plugins', [])); // By file name: the folder may be renamed.
+		foreach (self::LEFTOVER_BLOCKS as $mark => $plugin) {
+			if (!in_array(basename($plugin), $active, true)) {
+				// WP Rocket adds its version to the BEGIN line only.
+				$src = (string) preg_replace('~^# BEGIN (' . $mark . ')[^\r\n]*\R.*?^# END \1[^\r\n]*\R*~ms', '', $src);
+			}
+		}
+		return $src;
 	}
 
 	private static function stripBlock(string $src): string {

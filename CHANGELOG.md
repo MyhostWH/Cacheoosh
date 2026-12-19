@@ -2,6 +2,15 @@
 
 All notable changes to MyCache. Versions follow [semantic versioning](https://semver.org/).
 
+## 0.2.17 - 2026-12-19
+
+- TURBO setup removes leftover server rules of cache plugins that are no longer active.
+- TURBO background check on LiteSpeed says when it stopped trying.
+- Pages that list recent comments refresh at most once every 5 minutes; the commented post still refreshes at once.
+- A page that was rendering while content changed is no longer saved with the old content.
+- Pages are saved only for the site's exact address, and not while the cache settings are being updated.
+- Faster scan of pages for security tokens.
+
 ## 0.2.16 - 2026-12-16
 
 - TURBO on LiteSpeed: when the server takes a while to load the new rules, MyCache now checks again in the background and switches to TURBO by itself.
