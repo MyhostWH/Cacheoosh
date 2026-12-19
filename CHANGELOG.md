@@ -2,6 +2,10 @@
 
 All notable changes to MyCache. Versions follow [semantic versioning](https://semver.org/).
 
+## 0.2.19 - 2026-12-20
+
+- Purge times: sturdier handling of pages rendering at the purge time, clock changes and file permission problems.
+
 ## 0.2.18 - 2026-12-20
 
 - Public API for other plugins: `mycache_purge_all()` and the `mycache_purge_all` action now empty the cache at once, not at the end of the request.

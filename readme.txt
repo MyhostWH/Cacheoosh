@@ -4,7 +4,7 @@ Tags: cache, page cache, performance, speed, optimization
 Requires at least: 5.9
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 0.2.18
+Stable tag: 0.2.19
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -72,7 +72,7 @@ Remove revisions, auto-drafts, trashed posts, spam and trashed comments, expired
 * Filters to add safe nonce patterns, change purge limits and skip storing a page.
 * Public API for other plugins (stable across versions):
   * `mycache_purge_all()` or `do_action( 'mycache_purge_all' )` empties the whole cache at once.
-  * The `mycache_purge_at` filter returns Unix times when the whole cache must be emptied, for example a site that closes on a schedule. After each time, the first visit that reaches WordPress empties the cache, with no wait for WP-Cron. In TURBO mode pages are served without PHP, so use a server cron job there.
+  * The `mycache_purge_at` filter returns Unix times when the whole cache must be emptied, for example a site that closes on a schedule. Return fixed times; new ones take effect after the next admin page load or WP-Cron run. After each time, the first visit that reaches WordPress empties the cache, with no wait for WP-Cron. In TURBO mode pages are served without PHP, so use a server cron job there.
   * Return true from the `mycache_preload_paused` filter to pause preload, for example while the site is closed.
 * A response header shows whether each page was a cache hit, a miss or bypassed, and why.
 

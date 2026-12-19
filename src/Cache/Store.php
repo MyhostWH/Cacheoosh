@@ -37,6 +37,9 @@ final class Store {
 		if ('' === $reason && self::purgedSince($d, $start)) {
 			$reason = 'purged-during-render'; // This render read the content before an edit purged it.
 		}
+		if ('' === $reason && Runtime::passedSince(array_merge((array) ($cfg['purge_at'] ?? []), \MyHost\MyCache\Plugin::purgeTimes()), (int) floor($start), time())) {
+			$reason = 'purge-due'; // Started before a purge time: TURBO would serve this copy with no purge check.
+		}
 		if ('' === $reason) {
 			$stamp = "\n<!-- MyCache: stored " . gmdate('Y-m-d H:i:s') . ' UTC -->';
 			// A page carrying a WordPress token that may be checked lives only as long as the token stays

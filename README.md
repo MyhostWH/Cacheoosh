@@ -1,6 +1,9 @@
 # MyCache
 
-Lightweight page cache for WordPress. **Experimental**: test your site after each change and keep a backup.
+Lightweight page cache for WordPress, made by [MyHost](https://github.com/MyhostWH).
+
+> [!WARNING]
+> **This plugin is experimental. Use it at your own risk.** Test your site after each change and keep a backup. It is provided as is, without any warranty (see the [license](LICENSE)).
 
 - TURBO (served by the web server through `.htaccess`), FAST (small PHP drop-in) or OFF
 - Logged-in users, cart, checkout and account pages are never cached
@@ -19,4 +22,4 @@ See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 
 Requires WordPress 5.9+ and PHP 8.1+. Single sites only (no multisite).
 
-License: [GPL-2.0-or-later](LICENSE)
+Made by MyHost. License: [GPL-2.0-or-later](LICENSE)
