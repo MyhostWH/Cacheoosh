@@ -18,6 +18,7 @@ final class Plugin {
 			return;
 		}
 		add_action(Preload::HOOK, [Preload::class, 'run']);
+		add_action('wp_loaded', [self::class, 'purgeIfDue']);
 		add_action('mycache_gc', [Preload::class, 'gc']);
 		add_action(Serve\Installer::RECHECK_HOOK, [Serve\Installer::class, 'recheck'], 10, 2);
 
@@ -127,7 +128,40 @@ final class Plugin {
 	}
 
 	private static function configHash(): string {
-		return md5(serialize(self::runtimeConfig()));
+		$cfg = self::runtimeConfig();
+		unset($cfg['purge_at']); // Changes as times pass; purgeIfDue() keeps it current without a full re-enable and purge.
+		return md5(serialize($cfg));
+	}
+
+	/**
+	 * Public API: the mycache_purge_at filter returns Unix times when the whole cache must be purged
+	 * (e.g. a site that closes on a schedule). @return list<int>
+	 */
+	public static function purgeTimes(): array {
+		return Runtime::purgeTimes((array) apply_filters('mycache_purge_at', []), time());
+	}
+
+	/**
+	 * Any request that loads WordPress: copy the purge times into the drop-in config and purge if one has passed.
+	 * The drop-in stops serving after a purge time (Runtime::purgeDue), so the next visitor lands here: no WP-Cron needed.
+	 */
+	public static function purgeIfDue(): void {
+		if (!Settings::get('enabled')) {
+			return;
+		}
+		$times = self::purgeTimes();
+		$cfg = @include FileStore::root() . '/config/config.php';
+		$stored = is_array($cfg) ? (array) ($cfg['purge_at'] ?? []) : [];
+		// A passed time the drop-in still holds counts even when the filter has moved on to the next one.
+		if ((new Runtime(['purge_at' => array_merge($stored, $times), 'base' => FileStore::pages()]))->purgeDue(time())) {
+			Purger::purgeAllNow(); // Before the config loses that time: a crash in between must not serve stale pages again.
+		}
+		if (is_array($cfg) && $stored !== $times) {
+			// Only this key, so it is safe on visitor requests (unlike syncConfig): the rest may depend on admin-only filters.
+			// The filter must return fixed times: a value that changes per request rewrites this file every time.
+			$cfg['purge_at'] = $times;
+			Installer::writeConfigFile($cfg);
+		}
 	}
 
 	/** @return array<string,mixed> Config consumed by the drop-in and RulesBuilder. */
@@ -172,6 +206,7 @@ final class Plugin {
 			'strip_query' => $s['strip_query'],
 			'encodings' => $encodings,
 			'harmless_cookies' => self::harmlessCookies(),
+			'purge_at' => self::purgeTimes(),
 			'rules_version' => 3, // Bump when RulesBuilder output changes: the config hash then rewrites rules on existing sites.
 		]);
 	}
