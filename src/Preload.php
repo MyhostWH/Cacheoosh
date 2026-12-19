@@ -135,7 +135,7 @@ final class Preload {
 			delete_option(self::QUEUE); // Switched off: what was queued before must not keep fetching.
 			return;
 		}
-		if (get_transient('mycache_preload_pause')) {
+		if (get_transient('mycache_preload_pause') || apply_filters('mycache_preload_paused', false)) { // Public API: another plugin pauses preload (e.g. while the site is closed).
 			wp_schedule_single_event(time() + 600, self::HOOK);
 			return;
 		}

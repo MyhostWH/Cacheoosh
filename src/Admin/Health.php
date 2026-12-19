@@ -95,7 +95,12 @@ final class Health {
 			$next = wp_next_scheduled('mycache_gc'); // Judge the repaired schedule, not the missing one.
 		}
 		$ran = get_option('mycache_gc_ran'); // Every pass, finished or not (Preload::gc).
-		return 'good' === self::cronStatus(false === $ran ? false : (int) $ran, $next, time())
+		$ok = 'good' === self::cronStatus(false === $ran ? false : (int) $ran, $next, time());
+		// TURBO serves pages without PHP, so purge times from another plugin (mycache_purge_at) wait for WP-Cron there.
+		if ($ok && 'htaccess' === get_option('mycache_serve_path') && !(defined('DISABLE_WP_CRON') && DISABLE_WP_CRON) && \MyHost\MyCache\Plugin::purgeTimes()) {
+			return self::result('mycache_cron', 'recommended', __('Scheduled purges may run late in TURBO mode', 'mycache'), __('A plugin asks MyCache to purge the cache at set times. In TURBO mode cached pages are served without PHP, so those purges wait for WordPress scheduled tasks (WP-Cron), which run only on uncached visits. Ask your host for a server cron job that runs wp-cron.php every minute, and set DISABLE_WP_CRON in wp-config.php.', 'mycache'));
+		}
+		return $ok
 			? self::result('mycache_cron', 'good', __('MyCache hourly cleanup is running', 'mycache'), __('Expired pages are removed every hour.', 'mycache'))
 			: self::result('mycache_cron', 'critical', __('MyCache hourly cleanup is not running', 'mycache'), __('WordPress scheduled tasks (WP-Cron) are not running, so expired pages may still be served and the disk limit is not enforced. Ask your host to add a server cron job for wp-cron.php.', 'mycache'));
 	}

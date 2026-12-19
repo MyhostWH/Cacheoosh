@@ -2,6 +2,13 @@
 
 All notable changes to MyCache. Versions follow [semantic versioning](https://semver.org/).
 
+## 0.2.18 - 2026-12-20
+
+- Public API for other plugins: `mycache_purge_all()` and the `mycache_purge_all` action now empty the cache at once, not at the end of the request.
+- New `mycache_purge_at` filter: other plugins can set times when the whole cache is emptied, without waiting for WP-Cron on a fully cached site.
+- New `mycache_preload_paused` filter to pause preload.
+- Site Health recommends a server cron job when purge times are set in TURBO mode.
+
 ## 0.2.17 - 2026-12-19
 
 - TURBO setup removes leftover server rules of cache plugins that are no longer active.

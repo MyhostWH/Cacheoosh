@@ -61,7 +61,31 @@ final class Runtime {
 			'include_query' => [],
 			'variant_cookies' => [], // name => list of allowed values.
 			'store_skip_cookies' => [], // Served from the cache, but a page rendered for them is never saved (Store).
+			'purge_at' => [], // Times (Unix) from the mycache_purge_at filter: after each, nothing is served until the cache is purged.
 		];
+	}
+
+	/**
+	 * Clean the mycache_purge_at filter's list: the newest passed time plus up to 20 future ones, sorted.
+	 * @return list<int>
+	 */
+	public static function purgeTimes(array $raw, int $now): array {
+		$times = array_unique(array_filter(array_map('intval', array_filter($raw, 'is_numeric')), static fn($t) => $t > 0));
+		sort($times);
+		$past = array_filter($times, static fn($t) => $t <= $now);
+		$future = array_slice(array_values(array_filter($times, static fn($t) => $t > $now)), 0, $past ? 19 : 20);
+		return $past ? [max($past), ...$future] : $future;
+	}
+
+	/** The newest purge time that has passed with no full purge since (root .purged marker), or 0. */
+	public function purgeDue(int $now): int {
+		$cut = 0;
+		foreach ((array) ($this->cfg['purge_at'] ?? []) as $t) {
+			if ($t <= $now && $t > $cut) {
+				$cut = (int) $t;
+			}
+		}
+		return $cut > 0 && (int) @filemtime(dirname((string) $this->cfg['base']) . '/.purged') < $cut ? $cut : 0;
 	}
 
 	/** Preload's secret header: re-render and store even though the copy is still fresh. */
@@ -154,6 +178,9 @@ final class Runtime {
 	public function serve(Decision $d, array $server): bool {
 		if ($this->wantsRefresh($server)) {
 			return false; // Render and store again, even though the copy is fresh.
+		}
+		if ($this->purgeDue(time())) {
+			return false; // WordPress loads and purges (Plugin::purgeIfDue), with no wait for WP-Cron.
 		}
 		$file = $d->path();
 		$mtime = @filemtime($file);
