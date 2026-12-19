@@ -96,6 +96,7 @@ final class Installer {
 		Preload::clear();
 		wp_clear_scheduled_hook('mycache_gc');
 		wp_unschedule_hook(\MyHost\MyCache\Cache\Purger::REWARM_HOOK);
+		wp_unschedule_hook(\MyHost\MyCache\Cache\Purger::COMMENT_LISTS_HOOK);
 		wp_unschedule_hook(self::RECHECK_HOOK);
 		wp_unschedule_hook(\MyHost\MyCache\Optimize\Fonts::HOOK);
 		wp_unschedule_hook(\MyHost\MyCache\Integrations\WooCommerce::SALE_HOOK); // Per-product events (with args).

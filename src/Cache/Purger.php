@@ -23,6 +23,7 @@ final class Purger {
 	private static bool $hooked = false;
 	private static bool $delayRewarm = false;
 	public const REWARM_HOOK = 'mycache_rewarm';
+	public const COMMENT_LISTS_HOOK = 'mycache_comment_lists';
 
 	public static function register(): void {
 		add_action('transition_post_status', [self::class, 'onStatus'], 10, 3);
@@ -51,6 +52,7 @@ final class Purger {
 			add_action('update_option_' . $option, [self::class, 'afterUpdate']);
 		}
 		add_action(self::REWARM_HOOK, static fn() => Preload::restart(Preload::defaultUrls()));
+		add_action(self::COMMENT_LISTS_HOOK, [self::class, 'purgeCommentLists']);
 	}
 
 	public static function onStatus(string $new, string $old, \WP_Post $post): void {
@@ -99,6 +101,19 @@ final class Purger {
 
 	/** Pages listing comments from any post (Latest Comments block, Recent Comments widget), as tagged by the Index. */
 	private static function recentComments(): void {
+		// Anyone can post an auto-approved comment, and a sidebar list tags every page: purge the lists at most
+		// once per 5 minutes. A comment within that wait gets one purge at its end; the post's own page purges at once.
+		$last = (int) get_transient(self::COMMENT_LISTS_HOOK);
+		if (!$last) {
+			self::purgeCommentLists();
+		} elseif (!wp_next_scheduled(self::COMMENT_LISTS_HOOK)) {
+			wp_schedule_single_event($last + 5 * MINUTE_IN_SECONDS, self::COMMENT_LISTS_HOOK);
+		}
+	}
+
+	public static function purgeCommentLists(): void {
+		set_transient(self::COMMENT_LISTS_HOOK, time(), 5 * MINUTE_IN_SECONDS);
+		wp_clear_scheduled_hook(self::COMMENT_LISTS_HOOK);
 		self::$tags['c'][0] = true;
 		self::hook();
 	}
@@ -288,6 +303,9 @@ final class Purger {
 				Preload::restart(Preload::defaultUrls());
 			}
 		} elseif (self::$urls || self::$posts || self::$terms || self::$tags) {
+			if (self::$posts || self::$terms || self::$tags) {
+				@FileStore::fs()->touch(FileStore::root() . '/.purged-content'); // Renders in flight may show this content untagged (Store::purgedSince).
+			}
 			$urls = array_values(array_unique(array_merge(array_keys(self::$urls), Index::takeUrls(array_keys(self::$posts), array_keys(self::$terms)), self::listUrls(true))));
 			// Re-warm what was cached plus the changed posts (new ones too), not guessed pages that may not exist.
 			$warm = array_flip(array_filter(array_map(static fn($id) => (string) get_permalink($id), array_keys(self::$posts))));

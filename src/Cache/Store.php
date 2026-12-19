@@ -84,7 +84,8 @@ final class Store {
 	/** True when the page's folder, or the whole cache, was purged after $start. */
 	public static function purgedSince(Decision $d, float $start): bool {
 		clearstatcache();
-		foreach ([$d->dir . '.purged', FileStore::root() . '/.purged'] as $marker) {
+		// .purged-content: any post, term or list purge, which may cover pages not tagged yet (still rendering).
+		foreach ([$d->dir . '.purged', FileStore::root() . '/.purged', FileStore::root() . '/.purged-content'] as $marker) {
 			$t = @filemtime($marker);
 			if (false !== $t && $t >= (int) floor($start)) {
 				return true;
@@ -125,15 +126,20 @@ final class Store {
 	/** True when the HTML holds a WordPress nonce (10 hex chars) not on the safe list. WordPress-free. */
 	public static function hasUnknownNonce(string $html, array $safe = self::SAFE_NONCES): bool {
 		foreach ($safe as $re) {
-			$html = (string) preg_replace($re, '$1', $html);
+			$html = preg_replace($re, '$1', $html);
+			if (null === $html) {
+				return true; // Regex failed (limits): assume a token, so the page gets the short life.
+			}
 		}
-		return (bool) preg_match(
-			'~[\w-]*nonce[\w-]*["\']?\s*[:=]\s*["\']?[a-f0-9]{10}(?![\w-])'
-			. '|name\s*=\s*["\']?[\w-]*nonce[\w-]*["\']?[^>]*value\s*=\s*["\']?[a-f0-9]{10}(?![\w-])'
-			. '|value\s*=\s*["\']?[a-f0-9]{10}["\']?[^>]*name\s*=\s*["\']?[\w-]*nonce'
+		// Bounded name parts: an unbounded [\w-]* around "nonce" backtracks quadratically on a long word (a comment).
+		$found = preg_match(
+			'~nonce[\w-]{0,64}["\']?\s*[:=]\s*["\']?[a-f0-9]{10}(?![\w-])'
+			. '|name\s*=\s*["\']?[\w-]{0,64}nonce[\w-]{0,64}["\']?[^>]*value\s*=\s*["\']?[a-f0-9]{10}(?![\w-])'
+			. '|value\s*=\s*["\']?[a-f0-9]{10}["\']?[^>]*name\s*=\s*["\']?[\w-]{0,64}nonce'
 			. '|nonce=[a-f0-9]{10}\b~i',
 			$html
 		);
+		return 0 !== $found; // false (regex failed) counts as a token, never as none.
 	}
 
 	/** Tag the stored page with the posts and terms it shows. Never breaks the response. */
@@ -196,6 +202,14 @@ final class Store {
 		}
 		if (self::hasStrippedParams($_GET, (array) ($cfg['strip_query'] ?? []))) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- reads the query only to decide caching; changes nothing.
 			return 'tracking'; // Rendered with ?utm_… in $_GET, which themes may echo: never the shared copy.
+		}
+		// The drop-in keys a page on the host minus port and trailing dot: only the exact form may make the shared copy (themes may print HTTP_HOST).
+		$host = strtolower((string) wp_unslash($_SERVER['HTTP_HOST'] ?? '')); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- only compared.
+		if (!in_array($host, (array) ($cfg['hosts'] ?? []), true)) {
+			return 'host-form';
+		}
+		if (\MyHost\MyCache\Plugin::configStale()) {
+			return 'config-stale'; // The drop-in decided with an old cookie policy; the next admin load or cron syncs it.
 		}
 		$disk = get_option('mycache_disk_report');
 		if (is_array($disk) && !empty($disk['full'])) {
