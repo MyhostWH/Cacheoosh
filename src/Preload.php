@@ -5,7 +5,6 @@ namespace MyHost\MyCache;
 
 use MyHost\MyCache\Cache\FileStore;
 use MyHost\MyCache\Cache\Runtime;
-use MyHost\MyCache\Serve\Loopback;
 
 /**
  * Warms the pages visitors actually use: the home page, the pages it links to, and pages the
@@ -22,6 +21,7 @@ final class Preload {
 	private const LINKS = 50;
 	private const LOCK = 'mycache_preload_lock';
 	private const STRIKES = 'mycache_preload_strikes';
+	public const BLOCKED = 'mycache_preload_blocked'; // Cloudflare refused the last run: the address to allow there ('' unknown).
 	private const DONE = 'mycache_preload_done'; // Pages warmed today, for the dashboard.
 	private const MOBILE_TOP = 20; // With the mobile cache on, also warm the phone copy of this many top pages.
 
@@ -133,11 +133,11 @@ final class Preload {
 
 	/**
 	 * One tick of the queue. The result says what happened, for "Preload now" and WP-CLI; cron ignores it.
-	 * @return array{state:string, warmed:int, fresh:int, left:int, paused:string}
+	 * @return array{state:string, warmed:int, unsaved:int, fresh:int, left:int, paused:string}
 	 *   state: 'off', 'paused' (after an error), 'held' (by another plugin), 'full', 'busy' (another runner) or 'ran'.
 	 */
 	public static function run(): array {
-		$result = static fn(string $state, array $more = []): array => $more + ['state' => $state, 'warmed' => 0, 'fresh' => 0, 'left' => self::count(), 'paused' => (string) get_transient('mycache_preload_pause')];
+		$result = static fn(string $state, array $more = []): array => $more + ['state' => $state, 'warmed' => 0, 'unsaved' => 0, 'fresh' => 0, 'left' => self::count(), 'paused' => (string) get_transient('mycache_preload_pause')];
 		if (!Settings::get('enabled') || !Settings::get('preload')) {
 			delete_option(self::QUEUE); // Switched off: what was queued before must not keep fetching.
 			return $result('off');
@@ -173,7 +173,7 @@ final class Preload {
 		delete_option(self::STRIKES);
 	}
 
-	/** What run() did, in words. @param array{state:string, warmed:int, fresh:int, left:int, paused:string} $r */
+	/** What run() did, in words. @param array{state:string, warmed:int, unsaved:int, fresh:int, left:int, paused:string} $r */
 	public static function summary(array $r): string {
 		switch ($r['state']) {
 			case 'off':
@@ -192,11 +192,15 @@ final class Preload {
 			/* translators: %s: error message or HTTP status code */
 			return sprintf(__('Preload stopped and retries by itself: %s.', 'mycache'), $r['paused']);
 		}
-		if (0 === $r['warmed'] && 0 === $r['left']) {
+		if (0 === $r['warmed'] + $r['unsaved'] + $r['left']) {
 			return __('Nothing to preload: every page in the list is already cached and fresh.', 'mycache');
 		}
 		/* translators: 1: pages fetched now, 2: pages still waiting */
 		$msg = sprintf(__('%1$d pages preloaded now, %2$d waiting.', 'mycache'), $r['warmed'], $r['left']);
+		if ($r['unsaved']) {
+			/* translators: %d: pages that were fetched but not saved */
+			$msg .= ' ' . sprintf(__('%d could not be cached: missing pages, errors, redirects or pages that are never cached.', 'mycache'), $r['unsaved']);
+		}
 		if ($r['fresh']) {
 			/* translators: %d: pages skipped because they are already cached */
 			$msg .= ' ' . sprintf(__('%d already cached and fresh.', 'mycache'), $r['fresh']);
@@ -207,7 +211,7 @@ final class Preload {
 		return $msg;
 	}
 
-	/** @return array{warmed:int, fresh:int, left:int, paused:string} */
+	/** @return array{warmed:int, unsaved:int, fresh:int, left:int, paused:string} */
 	private static function work(): array {
 		$orig = (array) get_option(self::QUEUE, []);
 		$queue = $orig;
@@ -215,31 +219,30 @@ final class Preload {
 		$rt = new Runtime($cfg);
 		$done = 0;
 		$warmed = 0;
+		$unsaved = 0;
+		$answered = 0; // Fetches the site answered without a server error, saved or not.
+		$code = 0;
+		$check = false !== get_option(self::BLOCKED); // Fetch one page even when all are fresh: the block may be gone.
 		$fresh = 0;
 		$started = microtime(true);
 		$top = $cfg['mobile'] ? array_flip(array_merge([home_url('/')], \MyHost\MyCache\Cache\Index::popular(self::MOBILE_TOP))) : [];
 
 		$rate = max(1, (int) Settings::get('preload_rate'));
 		$key = self::refreshKey();
-		// Straight to this server, not through a CDN that may block or challenge the fetch.
-		$direct = $queue && !get_transient('mycache_no_direct') ? Loopback::directAddress((string) $queue[0]) : null;
-		$proven = false;
-		$fetch = static function (string $url, bool $mobile) use ($key, &$direct, &$proven): string {
-			$args = [
+		$fetch = static function (string $url, bool $mobile) use ($key, &$code): string {
+			$res = wp_remote_get($url, [
 				'timeout' => 30,
 				'redirection' => 0,
 				'limit_response_size' => 4096,
 				'headers' => ['Accept-Encoding' => 'identity', 'X-MyCache-Refresh' => $key],
 				'user-agent' => 'MyCache-Preload/' . MYCACHE_VERSION . ($mobile ? ' Mobile' : ''),
-			];
-			$res = Loopback::get($url, $args, $direct);
-			if (null !== $direct && !$proven && !($proven = Loopback::ours($res))) {
-				$direct = null; // Another site or nothing answers there: the public address for a day.
-				set_transient('mycache_no_direct', 1, DAY_IN_SECONDS);
-				$res = Loopback::get($url, $args, null);
-			}
-			if (in_array((int) wp_remote_retrieve_response_code($res), [404, 410], true)) {
+			]);
+			$code = (int) wp_remote_retrieve_response_code($res);
+			if (in_array($code, [404, 410], true)) {
 				\MyHost\MyCache\Cache\Index::forgetUrl($url); // Deleted or moved: never queue it again.
+			}
+			if (self::cloudflareBlocked($res)) {
+				update_option(self::BLOCKED, self::addressSeenByCloudflare($url) ?: (string) get_option(self::BLOCKED, ''), false);
 			}
 			return self::pauseReason($res);
 		};
@@ -247,8 +250,9 @@ final class Preload {
 		while ($queue && $done < $rate && microtime(true) - $started < 20) {
 			$url = (string) array_shift($queue);
 			$jobs = [];
-			if (!self::isFresh($rt, $url, (int) $cfg['ttl'])) {
+			if ($check || !self::isFresh($rt, $url, (int) $cfg['ttl'])) {
 				$jobs[] = false;
+				$check = false;
 			}
 			if (isset($top[$url]) && !self::isFresh($rt, $url, (int) $cfg['ttl'], true)) {
 				$jobs[] = true;
@@ -258,24 +262,28 @@ final class Preload {
 			}
 			foreach ($jobs as $mobile) {
 				$done++;
+				$before = self::savedAt($rt, $url, $mobile);
 				$reason = $fetch($url, $mobile);
 				if ('' !== $reason) {
 					// Hosting resource limit, overload or a firewall: back off instead of adding load.
-					$strikes = $warmed ? 0 : (int) get_option(self::STRIKES, 0); // A success earlier in this run resets the count.
+					$strikes = $answered ? 0 : (int) get_option(self::STRIKES, 0); // A success earlier in this run resets the count.
 					set_transient('mycache_preload_pause', $reason, self::pauseFor($strikes));
 					update_option(self::STRIKES, $strikes + 1, false);
 					array_unshift($queue, $url);
 					$paused = $reason;
 					break 2;
 				}
-				$warmed++;
+				$answered += $code < 500 ? 1 : 0;
+				$after = self::savedAt($rt, $url, $mobile);
+				false !== $after && $after !== $before ? $warmed++ : $unsaved++;
 			}
 			if ($jobs && $url === home_url('/')) {
 				$queue = array_values(array_unique(array_merge($queue, self::homeLinks($url)))); // Home just saved: its links are known now.
 			}
 		}
-		if ($warmed && '' === $paused) {
+		if ($answered && '' === $paused) {
 			delete_option(self::STRIKES); // Once per run, not per fetch.
+			delete_option(self::BLOCKED);
 		}
 		if ($warmed) {
 			update_option(self::DONE, self::tallied((array) get_option(self::DONE, []), $warmed, wp_date('Y-m-d')), false);
@@ -286,7 +294,7 @@ final class Preload {
 		if ($queue) {
 			wp_schedule_single_event(time() + 60, self::HOOK); // One tick a minute: "pages per minute" holds.
 		}
-		return ['warmed' => $warmed, 'fresh' => $fresh, 'left' => count($queue), 'paused' => $paused];
+		return ['warmed' => $warmed, 'unsaved' => $unsaved, 'fresh' => $fresh, 'left' => count($queue), 'paused' => $paused];
 	}
 
 	/** What is left of this run's queue plus what others added to the stored queue meanwhile. @return list<string> */
@@ -299,17 +307,43 @@ final class Preload {
 		return (int) min(7200, 600 * 2 ** min($strikes, 4));
 	}
 
+	/** Cloudflare itself refused or challenged the fetch; false when it only passed on a refusal by the site. */
+	public static function cloudflareBlocked(mixed $res): bool {
+		return !is_wp_error($res)
+			&& in_array((int) wp_remote_retrieve_response_code($res), [403, 429, 503], true)
+			&& '' !== wp_remote_retrieve_header($res, 'cf-ray')
+			&& ('' !== wp_remote_retrieve_header($res, 'cf-mitigated') || preg_match('~\| Cloudflare</title>|^error code: 1\d{3}~i', wp_remote_retrieve_body($res)));
+	}
+
+	/** The address this server's requests come from, as Cloudflare sees it (it may differ from SERVER_ADDR). '' when unknown. */
+	private static function addressSeenByCloudflare(string $url): string {
+		$parts = wp_parse_url($url);
+		$res = wp_remote_get(($parts['scheme'] ?? 'https') . '://' . ($parts['host'] ?? '') . '/cdn-cgi/trace', ['timeout' => 5, 'redirection' => 0, 'limit_response_size' => 4096, 'headers' => []]);
+		return preg_match('~^ip=(\S+)$~m', wp_remote_retrieve_body($res), $m) ? (string) filter_var($m[1], FILTER_VALIDATE_IP) : '';
+	}
+
 	/** '' when the fetch is fine; otherwise why preload must pause (shown in the admin). */
 	public static function pauseReason(mixed $res): string {
 		if (is_wp_error($res)) {
 			return $res->get_error_message();
 		}
 		$code = (int) wp_remote_retrieve_response_code($res);
+		if (self::cloudflareBlocked($res)) {
+			/* translators: %d: HTTP status code */
+			return sprintf(__('blocked by Cloudflare (%d)', 'mycache'), $code);
+		}
 		if (401 === $code || 403 === $code) {
 			/* translators: %d: HTTP status code */
 			return sprintf(__('blocked (%d): allow the MyCache-Preload user agent in your firewall', 'mycache'), $code);
 		}
 		return in_array($code, [429, 503, 508], true) ? (string) $code : '';
+	}
+
+	/** When this page's saved copy was written, false when there is none. */
+	private static function savedAt(Runtime $rt, string $url, bool $mobile): int|false {
+		$file = $rt->decide(self::server($url) + ($mobile ? ['HTTP_USER_AGENT' => 'Mobile'] : []), [])->path();
+		clearstatcache(true, $file);
+		return @filemtime($file);
 	}
 
 	/** Saved and not expiring within the refresh window: nothing to do. */
@@ -340,6 +374,7 @@ final class Preload {
 		delete_option(self::QUEUE);
 		delete_transient('mycache_preload_pause');
 		delete_option(self::STRIKES);
+		delete_option(self::BLOCKED);
 		delete_option(self::LOCK);
 		delete_option(self::DONE);
 		wp_clear_scheduled_hook(self::HOOK);

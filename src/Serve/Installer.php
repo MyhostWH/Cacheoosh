@@ -278,6 +278,9 @@ final class Installer {
 			if (SelfTest::$phpHeaders) {
 				return __('The site sends security headers (such as Content-Security-Policy or X-Frame-Options) from PHP. Only the PHP drop-in can repeat them on cached pages, so it serves them. To use TURBO, set these headers in the web server configuration instead.', 'mycache');
 			}
+			if (SelfTest::$noHeaders && !self::isLiteSpeed()) {
+				return __('TURBO needs the Apache module mod_headers, which this server does not have turned on. Ask your host to turn it on, then click TURBO again. Pages are served by the PHP drop-in meanwhile.', 'mycache');
+			}
 			$msg = __('The web server did not serve from the fast-path rules, so they were removed. Pages are served by the PHP drop-in.', 'mycache');
 			/* translators: %s: value of the X-MyCache-Cache header, or an error message */
 			return '' === SelfTest::$got ? $msg : $msg . ' ' . sprintf(__('Test result: %s', 'mycache'), SelfTest::$got);

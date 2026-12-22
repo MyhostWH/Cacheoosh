@@ -31,6 +31,7 @@ final class Admin {
 	public static function register(): void {
 		add_action('admin_menu', [self::class, 'menu']);
 		add_action('admin_enqueue_scripts', [self::class, 'deactivateAssets']);
+		add_action('admin_notices', [Health::class, 'preloadNotice']);
 		add_filter('plugin_action_links_' . plugin_basename(MYCACHE_FILE), static fn(array $l) => array_merge(['<a href="' . esc_url(admin_url('admin.php?page=' . self::SLUG)) . '">' . esc_html__('Settings', 'mycache') . '</a>'], $l));
 	}
 
@@ -205,7 +206,7 @@ final class Admin {
 		</section>
 
 		<?php if ($st['enabled']) : ?>
-			<?php foreach (array_filter([Health::writeFailed(), Health::turboWarning(), ...Health::blockers()]) as $warning) : ?>
+			<?php foreach (array_filter([Health::writeFailed(), Health::turboWarning(), Health::preloadWarning(), ...Health::blockers()]) as $warning) : ?>
 				<p class="mc-note is-warn"><?php echo esc_html($warning); ?></p>
 			<?php endforeach; ?>
 		<?php endif; ?>

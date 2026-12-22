@@ -30,13 +30,14 @@ final class Store {
 		}
 		// Only a single, complete buffer is a whole document; early flushes mean partial output.
 		if (($phase & PHP_OUTPUT_HANDLER_START) === 0 || ($phase & PHP_OUTPUT_HANDLER_FINAL) === 0) {
+			Runtime::rendered(false);
 			return $html;
 		}
 		$reason = self::reason($html, $cfg);
 		if ('' === $reason) {
 			$reason = self::variantCap($d);
 		}
-		$start = (float) ($_SERVER['REQUEST_TIME_FLOAT'] ?? microtime(true)); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- a number set by PHP.
+		$start = Runtime::renderStart((float) ($_SERVER['REQUEST_TIME_FLOAT'] ?? microtime(true))); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- a number set by PHP.
 		if ('' === $reason && self::purgedSince($d, $start)) {
 			$reason = 'purged-during-render'; // This render read the content before an edit purged it.
 		}
@@ -61,18 +62,14 @@ final class Store {
 				self::index($d, $mtime);
 			}
 		}
+		Runtime::rendered(in_array($reason, ['', 'purged-during-render', 'purge-due'], true));
 		if ($cfg['mobile'] && !headers_sent()) {
 			header('Vary: User-Agent, Sec-CH-UA-Mobile', false); // Same variance as the cached copy, for shared caches.
 		}
-		if (!headers_sent() && self::showsState($cfg, $_SERVER)) {
+		if (!headers_sent() && $cfg['debug']) {
 			header('X-MyCache-Cache: ' . ('' === $reason ? 'MISS-SAVED' : 'LIVE-' . $reason));
 		}
 		return $html;
-	}
-
-	/** Debug header on, or this is our own preload, which needs to see that this site answered (Loopback::ours). WordPress-free. */
-	public static function showsState(array $cfg, array $server): bool {
-		return $cfg['debug'] || (new Runtime($cfg))->wantsRefresh($server);
 	}
 
 	/** The security header lines (Runtime::SECURITY_HEADERS) of a response, for the page's sidecar. WordPress-free. */
@@ -98,7 +95,13 @@ final class Store {
 		// .purged-content: any post, term or list purge, which may cover pages not tagged yet (still rendering).
 		foreach ([$d->dir . '.purged', FileStore::root() . '/.purged', FileStore::root() . '/.purged-content'] as $marker) {
 			$t = @filemtime($marker);
-			if (false !== $t && $t >= (int) floor($start)) {
+			if (false === $t || $t + 2 < (int) floor($start)) {
+				continue;
+			}
+			$exact = (string) @file_get_contents($marker, false, null, 0, 32); // FileStore::mark.
+			// Being written right now, or set by touch(): only the whole second is known.
+			$known = preg_match('~^\d{10}\.\d{6}$~D', $exact) && abs((float) $exact - $t) < 2;
+			if ($known ? (float) $exact >= $start : $t >= (int) floor($start)) {
 				return true;
 			}
 		}

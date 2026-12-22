@@ -122,13 +122,18 @@ final class FileStore {
 		}
 		$n = 0;
 		$dir = rtrim($dir, '/') . '/';
-		@self::fs()->touch($dir . '.purged'); // A render that started before now must not store over this purge (Store::purgedSince).
+		self::mark($dir . '.purged'); // A render that started before now must not store over this purge (Store::purgedSince).
 		foreach (scandir($dir) ?: [] as $name) { // Not glob(): paths may hold [ or *.
 			if (str_starts_with($name, 'index') && str_contains($name, '.html')) {
 				$n += (int) self::fs()->delete($dir . $name, false, 'f');
 			}
 		}
 		return $n;
+	}
+
+	/** Write a purge marker with its exact time: a file's own time has whole seconds, which would void every render that starts in the second of the purge. */
+	public static function mark(string $file): void {
+		@file_put_contents($file, sprintf('%.6F', microtime(true)));
 	}
 
 	/** Atomic purge-all: rename away, then delete within a time budget. GC finishes leftovers. */
@@ -138,7 +143,7 @@ final class FileStore {
 			delete_option('mycache_disk_report'); // Empty now: never "full".
 		}
 		$pages = self::pages();
-		@self::fs()->touch(self::root() . '/.purged'); // Before the rename too: a render storing into the new pages/ must see this purge.
+		self::mark(self::root() . '/.purged'); // Before the rename: a render from before this moment, storing into the new pages/, must see this purge. Not again after the delete below, which takes seconds: renders that began meanwhile read the new content.
 		if (is_dir($pages)) {
 			$trash = self::root() . '/trash-' . bin2hex(random_bytes(4));
 			if (@rename($pages, $trash)) { // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- atomic replace: WP_Filesystem::move() deletes the target first.
@@ -148,7 +153,6 @@ final class FileStore {
 			}
 		}
 		// Minified CSS copies stay (a page rendering right now still links them); gc drops the unused ones.
-		@self::fs()->touch(self::root() . '/.purged');
 	}
 
 	/** Recursive delete with a deadline. Returns false if time ran out. */
