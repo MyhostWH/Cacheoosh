@@ -28,6 +28,7 @@ final class Multilingual {
 		add_filter('mycache_include_query', [self::class, 'includeQuery']);
 		add_filter('mycache_store_bypass', [self::class, 'bypass']);
 		add_filter('mycache_bypass_cookies', [self::class, 'bypassCookies']);
+		add_filter('mycache_canonical_url', [self::class, 'canonical']);
 		// Exchange rates are not in the drop-in config: a rate-only edit must purge on its own.
 		foreach (['woocs', 'woo_multi_currency_params'] as $option) {
 			add_action('update_option_' . $option, [self::class, 'onRates'], 10, 2);
@@ -82,6 +83,17 @@ final class Multilingual {
 	}
 
 	/** @return list<string> Home page of every language: they list recent posts and products. */
+	/** On a front page with the latest posts, the address is the language's own home (home_url() is the default language's). */
+	public static function canonical(string $url): string {
+		if (!is_front_page() || !is_home()) {
+			return $url;
+		}
+		if (function_exists('pll_home_url')) {
+			return (string) pll_home_url(); // The current language.
+		}
+		return (string) apply_filters('wpml_home_url', $url); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- another plugin's hook.
+	}
+
 	public static function homes(array $urls): array {
 		if (function_exists('pll_languages_list') && function_exists('pll_home_url')) {
 			foreach (pll_languages_list() as $lang) {

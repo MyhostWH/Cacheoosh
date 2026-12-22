@@ -2,6 +2,13 @@
 
 All notable changes to MyCache. Versions follow [semantic versioning](https://semver.org/).
 
+## 0.2.22 - 2026-12-22
+
+- Pages are saved only at their own address, so other spellings of a page's address no longer add copies to the cache.
+- Numbered pages of a single page or post are saved once the page before them links to them.
+- After the cache is emptied, visitors wait only for the page they asked for.
+- Addresses with unusual query parameter names are no longer cached.
+
 ## 0.2.21 - 2026-12-22
 
 - Preload fetches pages through their normal public address again. If Cloudflare blocks it, a notice shows which IP address to allow there.
