@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace MyHost\MyCache\Admin;
 
 use MyHost\MyCache\Cache\Store;
+use MyHost\MyCache\Preload;
 use MyHost\MyCache\Serve\Installer;
 use MyHost\MyCache\Settings;
 
@@ -90,6 +91,26 @@ final class Health {
 		return Settings::get('enabled') && get_option('mycache_turbo_gave_up') && 'htaccess' !== get_option('mycache_serve_path')
 			? __('LiteSpeed did not load the TURBO rules within 30 minutes, so they were removed and pages are served by the PHP drop-in. Click TURBO to try again, or ask your host whether .htaccess changes are applied.', 'mycache')
 			: '';
+	}
+
+	/** Cloudflare blocks preload (Preload::BLOCKED): '' otherwise. Goes away after the next run that gets through. */
+	public static function preloadWarning(): string {
+		$ip = get_option(Preload::BLOCKED);
+		if (false === $ip || !Settings::get('enabled') || !Settings::get('preload')) {
+			return '';
+		}
+		return __('Cloudflare blocks MyCache preload, so pages are not cached ahead of visits. Visitors still fill the cache.', 'mycache') . ' ' . ('' === $ip
+			? __('In Cloudflare, open Security → WAF → Tools and add an IP Access Rule that allows the IP address of your server. Your host can tell you the address.', 'mycache')
+			/* translators: %s: IP address */
+			: sprintf(__('In Cloudflare, open Security → WAF → Tools and add an IP Access Rule that allows the IP address of your server: %s', 'mycache'), $ip));
+	}
+
+	/** The same warning on the main WordPress dashboard, for owners who do not open MyCache. */
+	public static function preloadNotice(): void {
+		$text = 'dashboard' === (get_current_screen()->id ?? '') && current_user_can('manage_options') ? self::preloadWarning() : '';
+		if ('' !== $text) {
+			printf('<div class="notice notice-warning"><p>%s</p></div>', esc_html($text));
+		}
 	}
 
 	/**

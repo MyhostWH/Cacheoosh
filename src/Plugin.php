@@ -220,7 +220,7 @@ final class Plugin {
 			'encodings' => $encodings,
 			'harmless_cookies' => self::harmlessCookies(),
 			'purge_at' => self::purgeTimes(),
-			'rules_version' => 4, // Bump when RulesBuilder output changes: the config hash then rewrites rules on existing sites.
+			'rules_version' => 5, // Bump when RulesBuilder output changes: the config hash then rewrites rules on existing sites.
 		]);
 	}
 

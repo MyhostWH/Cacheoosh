@@ -2,6 +2,14 @@
 
 All notable changes to MyCache. Versions follow [semantic versioning](https://semver.org/).
 
+## 0.2.21 - 2026-12-22
+
+- Preload fetches pages through their normal public address again. If Cloudflare blocks it, a notice shows which IP address to allow there.
+- "Preload now" and "Preloaded today" count only pages that were saved, and say how many could not be cached.
+- After the cache is emptied, one visitor builds each page and the others wait a moment for it, instead of all building it at once.
+- TURBO works on sites in a folder with a non-English name.
+- A clear message when TURBO cannot work because Apache's mod_headers is off.
+
 ## 0.2.20 - 2026-12-22
 
 - Cached pages refresh after changes to the date and time format, site language, site icon and logo, sticky posts, WooCommerce display settings, ACF options pages, and Contact Form 7, WPForms and Gravity Forms forms.

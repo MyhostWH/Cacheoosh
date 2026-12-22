@@ -20,6 +20,9 @@ final class SelfTest {
 		return set_url_scheme(home_url('/'), str_starts_with((string) get_option('home'), 'https://') ? 'https' : 'http');
 	}
 
+	/** The rules served the page but its headers were missing: Apache runs without mod_headers. */
+	public static bool $noHeaders = false;
+
 	/**
 	 * @param int $wait Seconds between tries: the first page may still be saving, or the web server may not have reloaded .htaccess yet.
 	 * @return 'htaccess'|'dropin'|'error'
@@ -43,6 +46,8 @@ final class SelfTest {
 			$plain = Loopback::get($url, array_replace($args, ['decompress' => false, 'headers' => ['Cache-Control' => 'no-cache', 'Accept-Encoding' => 'identity']]), $direct);
 			self::$got = is_wp_error($plain) ? $plain->get_error_message() : (string) wp_remote_retrieve_header($plain, 'x-mycache-cache');
 			self::$phpHeaders = !is_wp_error($plain) && array_filter(\MyHost\MyCache\Cache\Runtime::SECURITY_HEADERS, static fn($h) => '' !== wp_remote_retrieve_header($plain, $h)); // Every header Store saves for the drop-in; a repeated one is an array.
+			// A saved copy with neither our TURBO header nor the one the drop-in always sends.
+			self::$noHeaders = '' === self::$got && str_contains((string) wp_remote_retrieve_body($plain), \MyHost\MyCache\Cache\Store::STAMP) && '' === wp_remote_retrieve_header($plain, 'x-litespeed-cache-control');
 			if ('HIT-TURBO' === self::$got) {
 				break;
 			}

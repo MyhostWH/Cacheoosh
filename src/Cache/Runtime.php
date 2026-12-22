@@ -32,6 +32,15 @@ final class Runtime {
 	public const STALE_WAIT = 30;
 	/** …but not one that expired longer ago than this: its content and form tokens may be too old. */
 	public const STALE_MAX = 1800;
+	/** A page with no saved copy (after a purge): visitors wait up to this many seconds for the one who renders it. */
+	private const RENDER_WAIT = 3.0;
+	/** A page whose render could not be saved is not waited for during this many seconds. */
+	private const UNSAVED_FOR = 60;
+
+	/** @var resource|null The slot this request holds while it renders. */
+	private static $rendering = null;
+	private static string $renderingKey = '';
+	private static float $waitedUntil = 0.0;
 
 	/** @param array<string,mixed> $cfg */
 	public function __construct(private readonly array $cfg) {}
@@ -204,6 +213,9 @@ final class Runtime {
 		}
 		$file = $d->path();
 		$mtime = @filemtime($file);
+		if (false === $mtime && $this->awaitRender($file, $server, self::RENDER_WAIT)) {
+			$mtime = @filemtime($file);
+		}
 		if (false === $mtime) {
 			return false;
 		}
@@ -270,7 +282,19 @@ final class Runtime {
 		if (false !== $since) {
 			return $since >= time() - self::STALE_WAIT;
 		}
-		// Only a visit whose render Store::reason() may save can hold the lock: no HEAD, tracking parameters, other forms of the host or shopper cookies.
+		if (!$this->maySave($server)) {
+			return false;
+		}
+		$fh = @fopen($lock, 'x'); // Atomic: one winner.
+		if (false === $fh) {
+			return is_file($lock);
+		}
+		fclose($fh);
+		return false;
+	}
+
+	/** A visit whose render Store::reason() may save: no HEAD, tracking parameters, other forms of the host or shopper cookies. Only these hold a lock. */
+	private function maySave(array $server): bool {
 		if ('GET' !== ($server['REQUEST_METHOD'] ?? '') || str_contains((string) ($server['REQUEST_URI'] ?? ''), '?')
 			|| !in_array(strtolower((string) ($server['HTTP_HOST'] ?? '')), $this->cfg['hosts'], true)) {
 			return false;
@@ -281,12 +305,76 @@ final class Runtime {
 				return false;
 			}
 		}
-		$fh = @fopen($lock, 'x'); // Atomic: one winner.
+		return true;
+	}
+
+	/**
+	 * The page has no saved copy. True: another visitor just saved it, serve that. False: render it.
+	 * The first visitor holds a file lock while rendering, which the system also frees when the request dies.
+	 */
+	public function awaitRender(string $file, array $server, float $wait): bool {
+		$fh = @fopen(self::slot((string) $this->cfg['base'], $file), 'c+b');
 		if (false === $fh) {
-			return is_file($lock);
+			return false;
 		}
-		fclose($fh);
+		$until = microtime(true) + $wait;
+		try {
+			return $this->awaitSlot($fh, $file, $server, $until);
+		} finally {
+			self::$waitedUntil = microtime(true);
+		}
+	}
+
+	/** When this render began to read content: after the wait, for a visitor who waited. A purge before that does not concern it. */
+	public static function renderStart(float $request): float {
+		return max($request, self::$waitedUntil);
+	}
+
+	/** @param resource $fh */
+	private function awaitSlot($fh, string $file, array $server, float $until): bool {
+		while (!flock($fh, LOCK_EX | LOCK_NB, $busy)) {
+			clearstatcache(true, $file);
+			$saved = is_file($file);
+			if ($saved || 1 !== $busy || microtime(true) >= $until) { // Not busy: this disk has no locks.
+				fclose($fh);
+				return $saved;
+			}
+			usleep(50000);
+		}
+		clearstatcache(true, $file);
+		$saved = is_file($file);
+		$key = sha1($file);
+		$unsaved = stream_get_contents($fh) === $key && (fstat($fh)['mtime'] ?? 0) > time() - self::UNSAVED_FOR;
+		if ($saved || $unsaved || !$this->maySave($server)) {
+			fclose($fh);
+			return $saved;
+		}
+		self::$rendering = $fh; // Held until rendered().
+		self::$renderingKey = $key;
 		return false;
+	}
+
+	/** This request's render is done: let the waiting visitors go on. $again: false when it could not be saved, so the next ones need not wait. */
+	public static function rendered(bool $again): void {
+		if (null === self::$rendering) {
+			return;
+		}
+		ftruncate(self::$rendering, 0);
+		rewind(self::$rendering);
+		if (!$again) {
+			fwrite(self::$rendering, self::$renderingKey);
+		}
+		flock(self::$rendering, LOCK_UN); // Not only fclose(): a process started during the render may have inherited the handle.
+		fclose(self::$rendering);
+		self::$rendering = null;
+	}
+
+	/**
+	 * The lock file of a page, in the config folder (always there, closed to the web).
+	 * shortcut: 256 files shared by all pages, so two pages may wait for each other (never past the limit); use more if busy sites notice.
+	 */
+	public static function slot(string $base, string $file): string {
+		return dirname($base) . '/config/render-' . substr(sha1($file), 0, 2);
 	}
 
 	/** Security headers saved with the page (sidecar $file.h), re-checked against the allowlist. @return list<string> */

@@ -24,8 +24,11 @@ final class RulesBuilder {
 		// User bypass paths are never stored (Runtime checks them), so the fast path can't find them anyway.
 		$pathRe = 'wp-admin/|wp-json/|wp-content/|wp-includes/|feed/';
 		$slash = $cfg['trailing_slash'] ? '' : '/';
-		// shortcut: a subfolder name with other characters keeps its home page out of these rules, so the self-test drops TURBO and the drop-in serves the site; quote it if such a site shows up.
-		$home = '/' !== $cfg['home_path'] && self::clean($cfg['home_path']) === $cfg['home_path'] ? preg_quote(rtrim($cfg['home_path'], '/'), '~') : '';
+		// A folder name that is not safe here keeps its home page out of these rules: the self-test drops TURBO and the drop-in serves the site.
+		$home = '/' !== $cfg['home_path'] && self::isPlain($cfg['home_path']) ? preg_quote(rtrim($cfg['home_path'], '/'), '~') : '';
+		// Decoded, as Apache wants it: in "%d7%91" it would read %9 as a back-reference.
+		$baseUrl = rawurldecode($cfg['base_url']);
+		$baseUrl = self::isPlain($baseUrl) ? $baseUrl : $cfg['base_url'];
 
 		$devices = $cfg['mobile'] ? ['-mobile' => true, '' => false] : ['' => null];
 		$encodings = [];
@@ -82,7 +85,7 @@ final class RulesBuilder {
 					// Pages saved with security headers (CSP, X-Frame-Options, …) go to PHP, which sends them again (Runtime::savedHeaders).
 					$out[] = 'RewriteCond "' . $cfg['base'] . '/' . $host . '%{REQUEST_URI}' . $slash . 'index' . $deviceSuffix . '.html.h" !-f';
 					$out[] = 'RewriteCond "' . $cfg['base'] . '/' . $host . $file . '" -f';
-					$out[] = 'RewriteRule .* "' . $cfg['base_url'] . '/' . $host . $file . '" [L]';
+					$out[] = 'RewriteRule .* "' . $baseUrl . '/' . $host . $file . '" [L]';
 				}
 			}
 		}
@@ -151,6 +154,11 @@ final class RulesBuilder {
 
 	public static function uaRegex(): string {
 		return str_replace(' ', '\ ', Runtime::MOBILE_UA);
+	}
+
+	/** A path that is safe in a rule line, letters of any language included: nothing Apache reads as syntax. */
+	private static function isPlain(string $path): bool {
+		return 1 === preg_match('~^[^\x00-\x20\x7f"\'\\\\%$?#<>]+$~uD', $path);
 	}
 
 	/** Drop anything that could break out of a rule line. */

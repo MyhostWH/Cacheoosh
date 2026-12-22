@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace MyHost\MyCache\Serve;
 
 /**
- * Requests from the site to itself that skip a CDN or proxy in front (Cloudflare and the like).
+ * Self-test requests from the site to itself that skip a CDN or proxy in front (Cloudflare and the like).
  * Those rewrite Accept-Encoding, strip or add headers and may challenge or block the request,
  * so they would answer instead of this server.
  */

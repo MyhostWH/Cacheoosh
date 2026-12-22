@@ -325,7 +325,7 @@ final class Purger {
 			}
 		} elseif (self::$urls || self::$posts || self::$terms || self::$tags) {
 			if (self::$posts || self::$terms || self::$tags) {
-				@FileStore::fs()->touch(FileStore::root() . '/.purged-content'); // Renders in flight may show this content untagged (Store::purgedSince).
+				FileStore::mark(FileStore::root() . '/.purged-content'); // Renders in flight may show this content untagged (Store::purgedSince).
 			}
 			$urls = array_values(array_unique(array_merge(array_keys(self::$urls), Index::takeUrls(array_keys(self::$posts), array_keys(self::$terms)), self::listUrls(true))));
 			// Re-warm what was cached plus the changed posts (new ones too), not guessed pages that may not exist.
