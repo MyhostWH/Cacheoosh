@@ -168,6 +168,12 @@ final class Runtime {
 			if (count(array_filter(explode('&', $query), 'strlen')) !== count($params)) {
 				return new Decision('query');
 			}
+			// PHP cuts a name at NUL and turns "." and " " into "_": the raw name, still in REQUEST_URI, must be the one keyed.
+			foreach (array_filter(explode('&', $query), 'strlen') as $pair) {
+				if (!array_key_exists(urldecode(explode('=', $pair, 2)[0]), $params)) {
+					return new Decision('query');
+				}
+			}
 			$kept = [];
 			foreach ($params as $key => $value) {
 				$key = (string) $key;
@@ -313,13 +319,17 @@ final class Runtime {
 	 * The first visitor holds a file lock while rendering, which the system also frees when the request dies.
 	 */
 	public function awaitRender(string $file, array $server, float $wait): bool {
-		$fh = @fopen(self::slot((string) $this->cfg['base'], $file), 'c+b');
+		if ('HEAD' === ($server['REQUEST_METHOD'] ?? '')) {
+			return false; // Never saves, so it never holds the slot: waiting would only tie up a worker.
+		}
+		$slot = self::slot((string) $this->cfg['base'], $file);
+		$fh = @fopen($slot, 'c+b');
 		if (false === $fh) {
 			return false;
 		}
 		$until = microtime(true) + $wait;
 		try {
-			return $this->awaitSlot($fh, $file, $server, $until);
+			return $this->awaitSlot($fh, $slot, $file, $server, $until);
 		} finally {
 			self::$waitedUntil = microtime(true);
 		}
@@ -331,19 +341,23 @@ final class Runtime {
 	}
 
 	/** @param resource $fh */
-	private function awaitSlot($fh, string $file, array $server, float $until): bool {
+	private function awaitSlot($fh, string $slot, string $file, array $server, float $until): bool {
+		$key = sha1($file);
+		$first = true;
 		while (!flock($fh, LOCK_EX | LOCK_NB, $busy)) {
 			clearstatcache(true, $file);
 			$saved = is_file($file);
-			if ($saved || 1 !== $busy || microtime(true) >= $until) { // Not busy: this disk has no locks.
+			// After one pause (the holder names its page right after it locks): another page holds the slot, render now.
+			$holder = $first ? false : @file_get_contents($slot . '.k', false, null, 0, 40);
+			if ($saved || 1 !== $busy || microtime(true) >= $until || (is_string($holder) && 40 === strlen($holder) && $holder !== $key)) { // Not busy: this disk has no locks. A short name is being written.
 				fclose($fh);
 				return $saved;
 			}
+			$first = false;
 			usleep(50000);
 		}
 		clearstatcache(true, $file);
 		$saved = is_file($file);
-		$key = sha1($file);
 		$unsaved = stream_get_contents($fh) === $key && (fstat($fh)['mtime'] ?? 0) > time() - self::UNSAVED_FOR;
 		if ($saved || $unsaved || !$this->maySave($server)) {
 			fclose($fh);
@@ -351,6 +365,7 @@ final class Runtime {
 		}
 		self::$rendering = $fh; // Held until rendered().
 		self::$renderingKey = $key;
+		@file_put_contents($slot . '.k', $key); // A separate file: Windows locks keep others from reading the slot itself.
 		return false;
 	}
 
@@ -371,7 +386,8 @@ final class Runtime {
 
 	/**
 	 * The lock file of a page, in the config folder (always there, closed to the web).
-	 * shortcut: 256 files shared by all pages, so two pages may wait for each other (never past the limit); use more if busy sites notice.
+	 * 256 files shared by all pages; the holder names its page in slot.k, so a visitor of another page does not wait for it.
+	 * shortcut: while another page renders in the slot, visitors of a page render at once, all of them (as before 0.2.21); use more slots if busy sites notice.
 	 */
 	public static function slot(string $base, string $file): string {
 		return dirname($base) . '/config/render-' . substr(sha1($file), 0, 2);

@@ -168,6 +168,90 @@ final class Store {
 		}
 	}
 
+	/**
+	 * True when $path is not the page's own address $canonical: other letter case, other folders, a page number
+	 * past $pages, page or part 1 again, a comment page past $comments. WordPress answers all of these with the same page.
+	 * WordPress-free.
+	 */
+	public static function isAlias(string $path, string $canonical, int $pages, int $comments): bool {
+		$want = rtrim(rawurldecode((string) parse_url($canonical, PHP_URL_PATH)), '/');
+		$got = rtrim(rawurldecode($path), '/');
+		if ($got === $want) {
+			return false;
+		}
+		if (!str_starts_with($got, $want . '/') || !preg_match('~^/(?:page/([1-9]\d{0,5})|([1-9]\d{0,5})|comment-page-([1-9]\d{0,5})|embed)$~D', substr($got, strlen($want)), $m)) {
+			return true;
+		}
+		$n = (int) ($m[1] ?? 0) ?: (int) ($m[2] ?? 0);
+		return ('' !== ($m[1] ?? '') && ($n < 2 || $n > $pages)) // page/N
+			|| ('' === ($m[1] ?? '') && '' !== ($m[2] ?? '') && ($n < 2 || $n > $pages)) // Part N of a split post: plugins may keep WordPress from refusing parts past the end.
+			|| ((int) ($m[3] ?? 0) > $comments);
+	}
+
+	/**
+	 * True when $path is page or part N (N >= 2) of a single page and the saved copy of the page before it does not link to it.
+	 * Real pagination is linked from page to page; a number made up by a visitor is not, so it is never saved.
+	 */
+	private static function unlinked(string $path, string $canonical, array $hosts): bool {
+		$want = rtrim(rawurldecode((string) parse_url($canonical, PHP_URL_PATH)), '/');
+		$got = rtrim(rawurldecode($path), '/');
+		$suffix = substr($got, strlen($want));
+		if (!preg_match('~^/(page/)?([1-9]\d{0,5})$~D', $suffix, $m)) {
+			return false;
+		}
+		$d = $GLOBALS['mycache_decision'] ?? null;
+		if (!$d instanceof Decision) {
+			return true;
+		}
+		$base = substr($d->dir, 0, strlen($d->dir) - strlen($suffix) - 1); // The folder of the page itself, without its slash.
+		$prev = $base . ('2' === $m[2] ? '' : '/' . $m[1] . ((int) $m[2] - 1)) . '/';
+		foreach (array_unique([$d->file, 'index.html']) as $file) { // The same variant (phone, query), else the plain copy.
+			$html = @file_get_contents($prev . $file);
+			if (is_string($html)) {
+				return !self::linksTo($html, $got, $hosts);
+			}
+		}
+		return true;
+	}
+
+	/** True when $html has a link (href) to the path $target (decoded) on one of $hosts, or with no host. WordPress-free. */
+	public static function linksTo(string $html, string $target, array $hosts): bool {
+		$target = rtrim($target, '/');
+		if (!preg_match_all('~\shref\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>"\']+))~i', $html, $all, PREG_SET_ORDER)) {
+			return false;
+		}
+		foreach ($all as $x) {
+			$u = parse_url(html_entity_decode(($x[1] ?? '') . ($x[2] ?? '') . ($x[3] ?? ''), ENT_QUOTES | ENT_HTML5));
+			if (!is_array($u) || (isset($u['scheme']) && !isset($u['host']))) {
+				continue;
+			}
+			if (isset($u['host']) && !in_array(rtrim(strtolower($u['host']), '.'), $hosts, true)) {
+				continue;
+			}
+			if (rtrim(rawurldecode((string) ($u['path'] ?? '')), '/') === $target) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** The address of the page WordPress is showing, or '' for kinds with no single one (dates, search). Filter: mycache_canonical_url. */
+	private static function canonical(): string {
+		$url = '';
+		if (is_singular() || (is_home() && !is_front_page())) {
+			$url = get_permalink(get_queried_object_id()); // A static front page gives the home address.
+		} elseif (is_front_page()) {
+			$url = home_url('/');
+		} elseif (is_category() || is_tag() || is_tax()) {
+			$url = get_term_link(get_queried_object());
+		} elseif (is_author()) {
+			$url = get_author_posts_url(get_queried_object_id());
+		} elseif (is_post_type_archive() && is_string(get_query_var('post_type'))) {
+			$url = get_post_type_archive_link(get_query_var('post_type'));
+		}
+		return (string) apply_filters('mycache_canonical_url', is_string($url) ? $url : '');
+	}
+
 	/** @return string '' to store, else the bypass reason. */
 	public static function reason(string $html, array $cfg): string {
 		if (200 !== http_response_code()) {
@@ -188,6 +272,16 @@ final class Store {
 			}
 			if (function_exists('is_cart') && (is_cart() || is_checkout() || is_account_page())) {
 				return 'woocommerce';
+			}
+			$canonical = self::canonical();
+			$q = $GLOBALS['wp_query'] ?? null;
+			$path = (string) strtok((string) wp_unslash($_SERVER['REQUEST_URI'] ?? '/'), '?'); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- only compared.
+			// Single pages: WordPress cannot count the pages of a builder's list there, so the page before must link to it (unlinked()).
+			if ('' !== $canonical && self::isAlias($path, $canonical, is_singular() ? PHP_INT_MAX : max(1, (int) ($q->max_num_pages ?? 1)), max(1, (int) ($q->max_num_comment_pages ?? 1)))) {
+				return 'alias'; // Each such address would be one more copy: visitors could fill the disk with them.
+			}
+			if ('' !== $canonical && is_singular() && self::unlinked($path, $canonical, (array) ($cfg['hosts'] ?? []))) {
+				return 'unlinked';
 			}
 		} else {
 			return 'no-query';
