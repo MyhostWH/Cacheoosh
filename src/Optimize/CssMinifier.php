@@ -10,13 +10,13 @@ namespace MyHost\MyCache\Optimize;
 final class CssMinifier {
 
 	/** Bump when the output changes, so old copies are replaced. */
-	public const VERSION = '2';
+	public const VERSION = '3';
 
 	/** Minified CSS, or the input unchanged when it cannot be parsed safely (unclosed comment or string). */
 	public static function minify(string $css): string {
 		$out = '';
 		$len = strlen($css);
-		$space = false;
+		$space = false; // True after whitespace, 'comment' after only a comment.
 		$drop = [];
 		for ($i = 0; $i < $len; $i++) {
 			$c = $css[$i];
@@ -28,7 +28,7 @@ final class CssMinifier {
 				if ('!' === ($css[$i + 2] ?? '')) {
 					$out .= substr($css, $i, $end + 2 - $i); // License comment.
 				} else {
-					$space = true; // "0/**/auto" is two tokens.
+					$space = $space ?: 'comment'; // "0/**/auto" is two tokens.
 				}
 				$i = $end + 1;
 				continue;
@@ -44,7 +44,7 @@ final class CssMinifier {
 				if ($j >= $len) {
 					return $css;
 				}
-				$out .= ($space ? self::gap($out, $c) : '') . substr($css, $i, $j + 1 - $i);
+				$out .= ($space ? self::gap($out, $c, $space) : '') . substr($css, $i, $j + 1 - $i);
 				$space = false;
 				$i = $j;
 				continue;
@@ -59,14 +59,14 @@ final class CssMinifier {
 					if (false === $end) {
 						return $css;
 					}
-					$out .= ($space ? self::gap($out, $c) : '') . substr($css, $i, $end + 1 - $i);
+					$out .= ($space ? self::gap($out, $c, $space) : '') . substr($css, $i, $end + 1 - $i);
 					$space = false;
 					$i = $end;
 					continue;
 				}
 			}
 			if ('\\' === $c) {
-				$out .= ($space ? self::gap($out, $c) : '') . substr($css, $i, 2); // Escape: ".a\ " keeps its space.
+				$out .= ($space ? self::gap($out, $c, $space) : '') . substr($css, $i, 2); // Escape: ".a\ " keeps its space.
 				$space = false;
 				$i++;
 				continue;
@@ -76,7 +76,7 @@ final class CssMinifier {
 				continue;
 			}
 			if ($space) {
-				$out .= self::gap($out, $c);
+				$out .= self::gap($out, $c, $space);
 				$space = false;
 			}
 			if ('}' === $c && str_ends_with($out, ';') && !str_ends_with($out, ': ;')) {
@@ -97,13 +97,16 @@ final class CssMinifier {
 	}
 
 	/** The space to keep between $out and the next character: none around punctuation where it never matters. */
-	private static function gap(string $out, string $next): string {
+	private static function gap(string $out, string $next, bool|string $space): string {
 		$prev = substr($out, -1);
 		if (':' === $prev) {
 			return ';' === $next || '}' === $next ? ' ' : ''; // "--empty: ;" must keep its space.
 		}
 		if ('' === $prev || str_contains('{};,(', $prev) || str_contains('{};,)', $next) || str_ends_with($out, '*/')) {
 			return '';
+		}
+		if ('comment' === $space && !(preg_match('~[\w-]~', $prev) && preg_match('~[\w-]~', $next))) {
+			return '/**/'; // ".a/**/.b" is one element, ".a .b" is two.
 		}
 		return ' '; // Includes before ":", which can be a descendant pseudo-class (".a :hover").
 	}

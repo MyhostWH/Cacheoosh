@@ -2,6 +2,11 @@
 
 All notable changes to MyCache. Versions follow [semantic versioning](https://semver.org/).
 
+## 0.2.23 - 2026-12-23
+
+- Smaller CSS files: a comment inside a selector no longer changes which elements the style applies to.
+- Code cleanup for the WordPress.org plugin checks.
+
 ## 0.2.22 - 2026-12-22
 
 - Pages are saved only at their own address, so other spellings of a page's address no longer add copies to the cache.
