@@ -171,10 +171,9 @@ final class Store {
 	/**
 	 * True when $path is not the page's own address $canonical: other letter case, other folders, a page number
 	 * past $pages, page or part 1 again, a comment page past $comments. WordPress answers all of these with the same page.
-	 * WordPress-free.
 	 */
 	public static function isAlias(string $path, string $canonical, int $pages, int $comments): bool {
-		$want = rtrim(rawurldecode((string) parse_url($canonical, PHP_URL_PATH)), '/');
+		$want = rtrim(rawurldecode((string) wp_parse_url($canonical, PHP_URL_PATH)), '/');
 		$got = rtrim(rawurldecode($path), '/');
 		if ($got === $want) {
 			return false;
@@ -193,7 +192,7 @@ final class Store {
 	 * Real pagination is linked from page to page; a number made up by a visitor is not, so it is never saved.
 	 */
 	private static function unlinked(string $path, string $canonical, array $hosts): bool {
-		$want = rtrim(rawurldecode((string) parse_url($canonical, PHP_URL_PATH)), '/');
+		$want = rtrim(rawurldecode((string) wp_parse_url($canonical, PHP_URL_PATH)), '/');
 		$got = rtrim(rawurldecode($path), '/');
 		$suffix = substr($got, strlen($want));
 		if (!preg_match('~^/(page/)?([1-9]\d{0,5})$~D', $suffix, $m)) {
@@ -214,14 +213,14 @@ final class Store {
 		return true;
 	}
 
-	/** True when $html has a link (href) to the path $target (decoded) on one of $hosts, or with no host. WordPress-free. */
+	/** True when $html has a link (href) to the path $target (decoded) on one of $hosts, or with no host. */
 	public static function linksTo(string $html, string $target, array $hosts): bool {
 		$target = rtrim($target, '/');
 		if (!preg_match_all('~\shref\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>"\']+))~i', $html, $all, PREG_SET_ORDER)) {
 			return false;
 		}
 		foreach ($all as $x) {
-			$u = parse_url(html_entity_decode(($x[1] ?? '') . ($x[2] ?? '') . ($x[3] ?? ''), ENT_QUOTES | ENT_HTML5));
+			$u = wp_parse_url(html_entity_decode(($x[1] ?? '') . ($x[2] ?? '') . ($x[3] ?? ''), ENT_QUOTES | ENT_HTML5));
 			if (!is_array($u) || (isset($u['scheme']) && !isset($u['host']))) {
 				continue;
 			}
