@@ -2,6 +2,20 @@
 
 All notable changes to MyCache. Versions follow [semantic versioning](https://semver.org/).
 
+## 0.2.20 - 2026-12-22
+
+- Cached pages refresh after changes to the date and time format, site language, site icon and logo, sticky posts, WooCommerce display settings, ACF options pages, and Contact Form 7, WPForms and Gravity Forms forms.
+- Every plugin update clears the cache, so pages never link to CSS or JavaScript files the update removed.
+- Turning the cache on for the first time, or after some settings changed, no longer drops TURBO.
+- TURBO works on sites whose addresses have no slash at the end. Sites in a subfolder (`/blog`) without the slash now cache their home page too.
+- TURBO finds the right .htaccess when WordPress is installed in its own folder.
+- Sturdier handling of very large or unreadable .htaccess files.
+- "Preload the main image" no longer downloads a second image when the page uses `<picture>`.
+- When a cached page expires, one visitor rebuilds it and the others get the previous copy meanwhile.
+- The TURBO test and preload talk to this server directly, so a CDN in front cannot block them or change the answer.
+- "Preload now" shows how many pages were fetched, or why it did not run, and messages stay on screen after the page reloads.
+- Site Health checks that the home page really comes from the cache.
+
 ## 0.2.19 - 2026-12-20
 
 - Purge times: sturdier handling of pages rendering at the purge time, clock changes and file permission problems.

@@ -94,6 +94,9 @@ final class FileStore {
 		if ($ok && in_array('br', $encodings, true) && function_exists('brotli_compress') && !self::atomicWrite($d->path() . '.br', (string) brotli_compress($html, 5))) {
 			self::fs()->delete($d->path() . '.br', false, 'f');
 		}
+		if ($ok && is_file($d->path() . '.lock')) {
+			self::fs()->delete($d->path() . '.lock', false, 'f'); // Rebuilt (Runtime::rebuilding).
+		}
 		if ($ok && $mtime > 0) {
 			foreach (['', '.gz', '.br', '.h'] as $ext) {
 				is_file($d->path() . $ext) && @self::fs()->touch($d->path() . $ext, $mtime);

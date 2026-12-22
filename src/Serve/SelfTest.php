@@ -3,7 +3,10 @@ declare(strict_types=1);
 
 namespace MyHost\MyCache\Serve;
 
-/** Loopback probe that proves which serve path actually works on this server. */
+/**
+ * Loopback probe that proves which serve path actually works on this server.
+ * Talks to this server directly when it can (Loopback): a CDN in front would answer for itself.
+ */
 final class SelfTest {
 
 	/** Cache header of the last plain probe, for the failure message. */
@@ -12,22 +15,32 @@ final class SelfTest {
 	/** The home page sends security headers from PHP (CSP, X-Frame-Options…), which only the drop-in can replay. */
 	public static bool $phpHeaders = false;
 
+	/** The home page on the one scheme the cache keeps: home_url() alone follows the admin's own request. */
+	public static function url(): string {
+		return set_url_scheme(home_url('/'), str_starts_with((string) get_option('home'), 'https://') ? 'https' : 'http');
+	}
+
 	/**
 	 * @param int $wait Seconds between tries: the first page may still be saving, or the web server may not have reloaded .htaccess yet.
 	 * @return 'htaccess'|'dropin'|'error'
 	 */
 	public static function run(int $wait = 1): string {
-		$url = home_url('/');
+		$url = self::url();
 		$args = ['timeout' => 15, 'redirection' => 0, 'headers' => ['Cache-Control' => 'no-cache'], 'user-agent' => 'MyCache-SelfTest'];
 
-		$first = wp_remote_get($url, $args);
+		$direct = Loopback::directAddress($url);
+		$first = null === $direct ? null : Loopback::get($url, $args, $direct);
+		if (null === $first || !Loopback::ours($first)) {
+			$direct = null; // The public address, as visitors use.
+			$first = wp_remote_get($url, $args);
+		}
 		$code = (int) wp_remote_retrieve_response_code($first);
 		if (is_wp_error($first) || $code >= 500) {
 			return 'error'; // Can't prove the site still works: roll back.
 		}
 		// Second request should be a hit if the first one stored the page. Uncompressed: LiteSpeed drops custom headers on .gz copies.
 		for ($try = 1; ; $try++) {
-			$plain = wp_remote_get($url, array_replace($args, ['decompress' => false, 'headers' => ['Cache-Control' => 'no-cache', 'Accept-Encoding' => 'identity']]));
+			$plain = Loopback::get($url, array_replace($args, ['decompress' => false, 'headers' => ['Cache-Control' => 'no-cache', 'Accept-Encoding' => 'identity']]), $direct);
 			self::$got = is_wp_error($plain) ? $plain->get_error_message() : (string) wp_remote_retrieve_header($plain, 'x-mycache-cache');
 			self::$phpHeaders = !is_wp_error($plain) && array_filter(\MyHost\MyCache\Cache\Runtime::SECURITY_HEADERS, static fn($h) => '' !== wp_remote_retrieve_header($plain, $h)); // Every header Store saves for the drop-in; a repeated one is an array.
 			if ('HIT-TURBO' === self::$got) {
@@ -38,7 +51,15 @@ final class SelfTest {
 			}
 			sleep($wait);
 		}
-		$second = wp_remote_get($url, array_replace($args, ['decompress' => false, 'headers' => ['Cache-Control' => 'no-cache', 'Accept-Encoding' => 'gzip']]));
+		if (null !== $direct) {
+			// Visitors come through the CDN, which may use another scheme: its answer counts, unless it hides the header or blocks the test.
+			$public = (string) wp_remote_retrieve_header(wp_remote_get($url, array_replace($args, ['decompress' => false, 'headers' => ['Cache-Control' => 'no-cache', 'Accept-Encoding' => 'identity']])), 'x-mycache-cache');
+			if (!in_array($public, ['', 'HIT-TURBO'], true)) {
+				self::$got = $public;
+				return 'dropin';
+			}
+		}
+		$second = Loopback::get($url, array_replace($args, ['decompress' => false, 'headers' => ['Cache-Control' => 'no-cache', 'Accept-Encoding' => 'gzip']]), $direct);
 		// OpenLiteSpeed ignores AddEncoding: gzip bytes without a Content-Encoding header would be garbage.
 		$body = (string) wp_remote_retrieve_body($second);
 		if (str_starts_with($body, "\x1f\x8b") && '' === (string) wp_remote_retrieve_header($second, 'content-encoding')) {

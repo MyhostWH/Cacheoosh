@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace MyHost\MyCache\Admin;
 
+use MyHost\MyCache\Cache\Store;
 use MyHost\MyCache\Serve\Installer;
 use MyHost\MyCache\Settings;
 
@@ -11,15 +12,16 @@ final class Health {
 
 	public static function register(): void {
 		add_filter('site_status_tests', static function (array $tests): array {
-			$tests['direct']['mycache_cache'] = ['label' => __('MyCache page cache', 'mycache'), 'test' => [self::class, 'cache']];
+			// In the background: it fetches the home page.
+			$tests['async']['mycache_cache'] = ['label' => __('MyCache page cache', 'mycache'), 'test' => rest_url('mycache/v1/health'), 'has_rest' => true, 'async_direct_test' => [self::class, 'cache']];
 			$tests['direct']['mycache_disk'] = ['label' => __('MyCache disk usage', 'mycache'), 'test' => [self::class, 'disk']];
 			$tests['direct']['mycache_cron'] = ['label' => __('MyCache hourly cleanup', 'mycache'), 'test' => [self::class, 'cron']];
 			return $tests;
 		});
 	}
 
-	/** @return array<string,mixed> */
-	public static function cache(): array {
+	/** @param int $wait Seconds between tries, see probe(). @return array<string,mixed> */
+	public static function cache(int $wait = 1): array {
 		$problem = '';
 		$fix = __('Turn the cache off and on again in MyCache to repair it.', 'mycache');
 		if (!Settings::get('enabled')) {
@@ -38,9 +40,42 @@ final class Health {
 		if ('' === $problem && $blockers) {
 			return self::result('mycache_cache', 'recommended', __('MyCache is on but a shop setting stops pages from being cached', 'mycache'), $blockers[0]);
 		}
-		return '' === $problem
-			? self::result('mycache_cache', 'good', __('MyCache page cache is working', 'mycache'), __('Pages are stored and served from the cache.', 'mycache'))
-			: self::result('mycache_cache', 'critical', __('MyCache page cache is on but not working', 'mycache'), trim($problem . ' ' . $fix));
+		if ('' === $problem) {
+			$got = self::probe($wait);
+			if (null === $got) {
+				return self::result('mycache_cache', 'good', __('MyCache page cache is working', 'mycache'), __('Pages are stored and served from the cache.', 'mycache'));
+			}
+			if ('LIVE-scheme' !== $got) {
+				/* translators: %s: value of the X-MyCache-Cache header, or an error message */
+				return self::result('mycache_cache', 'recommended', __('MyCache could not confirm that pages come from the cache', 'mycache'), __('The home page was not served from the cache.', 'mycache') . ('' === $got ? '' : ' ' . sprintf(__('Test result: %s', 'mycache'), $got)));
+			}
+			$problem = __('WordPress sees visits as HTTP although the site address is HTTPS (or the other way round), so no page is cached.', 'mycache');
+			$fix = __('If a proxy or CDN handles HTTPS for this site, add this line to wp-config.php:', 'mycache') . " define( 'MYCACHE_TRUST_PROXY', true );";
+		}
+		return self::result('mycache_cache', 'critical', __('MyCache page cache is on but not working', 'mycache'), trim($problem . ' ' . $fix));
+	}
+
+	/**
+	 * Fetches the home page like a visitor, up to three times: the first visit may only save it.
+	 * @return string|null Null when it came from the cache, else the cache header or the error ('' unknown).
+	 */
+	private static function probe(int $wait): ?string {
+		$got = '';
+		for ($try = 1; $try <= 3; $try++) {
+			$try > 1 && sleep($wait);
+			$r = wp_remote_get(\MyHost\MyCache\Serve\SelfTest::url(), ['timeout' => 10, 'redirection' => 0, 'sslverify' => (bool) apply_filters('https_local_ssl_verify', false)]); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress's own hook for requests to itself.
+			if (is_wp_error($r)) {
+				return $r->get_error_message();
+			}
+			if (str_contains((string) wp_remote_retrieve_body($r), Store::STAMP)) { // Only the saved copy has it, also with the debug header off.
+				return null;
+			}
+			$got = (string) wp_remote_retrieve_header($r, 'x-mycache-cache');
+			if ('' === $got && 200 !== (int) wp_remote_retrieve_response_code($r)) {
+				$got = 'HTTP ' . (int) wp_remote_retrieve_response_code($r);
+			}
+		}
+		return $got;
 	}
 
 	/** On, but the drop-in is gone and a retry is due: Installer::enable() could not write the config and stopped serving. '' otherwise. */

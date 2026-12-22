@@ -77,9 +77,13 @@ final class Installer {
 			$msg[] = __('Add this line to wp-config.php, above "That\'s all, stop editing!":', 'mycache') . ' ' . self::WPCONFIG_LINE;
 		}
 
+		if ($wasOn && Plugin::configStale()) {
+			\MyHost\MyCache\Cache\Purger::purgeAllNow(); // Before the hash says all is current: this request may be killed during the self-test, and nothing would purge later.
+		}
+		Plugin::rememberConfig(); // Before the self-test: pages are not saved while the config counts as stale (Store::reason).
 		$msg[] = self::installRules();
 		self::schedule();
-		Plugin::rememberConfig(); // Config and rules now match the current settings and plugins.
+		Plugin::rememberConfig(); // Again: the self-test may have turned gzip copies off.
 		if ($stopped) {
 			\MyHost\MyCache\Cache\Purger::all(); // The kept pages may be from older settings: whoever retried, they go now.
 		}
@@ -196,15 +200,29 @@ final class Installer {
 		$sw = sanitize_text_field(wp_unslash((string) ($_SERVER['SERVER_SOFTWARE'] ?? '')));
 		if ('' === $sw && 'cli' === PHP_SAPI) {
 			// WP-CLI has no server name: an existing .htaccess means Apache/LiteSpeed. SelfTest rolls back if wrong.
-			require_once ABSPATH . 'wp-admin/includes/file.php';
-			return is_file(get_home_path() . '.htaccess');
+			return is_file(self::htaccessPath());
 		}
 		return str_contains($sw, 'Apache') || str_contains($sw, 'LiteSpeed');
 	}
 
 	private static function htaccessPath(): string {
 		require_once ABSPATH . 'wp-admin/includes/file.php'; // get_home_path() lives there; REST /disable does not load it.
-		return get_home_path() . '.htaccess';
+		return (self::homeDir(ABSPATH, (string) get_option('home'), (string) get_option('siteurl')) ?? get_home_path()) . '.htaccess';
+	}
+
+	/**
+	 * The site's root folder when WordPress may live in its own folder (/wp). get_home_path() works it out from the
+	 * running script, which is right only inside wp-admin: REST, cron and WP-CLI got a wrong path. Null: cannot tell.
+	 */
+	public static function homeDir(string $abspath, string $home, string $siteurl): ?string {
+		$abspath = rtrim(str_replace('\\', '/', $abspath), '/');
+		$home = rtrim((string) wp_parse_url($home, PHP_URL_PATH), '/');
+		$site = rtrim((string) wp_parse_url($siteurl, PHP_URL_PATH), '/');
+		if (!str_starts_with($site . '/', $home . '/')) {
+			return null;
+		}
+		$own = substr($site, strlen($home)); // '' or '/wp'.
+		return str_ends_with($abspath, $own) ? substr($abspath, 0, strlen($abspath) - strlen($own)) . '/' : null;
 	}
 
 	/** Returns a status message. */
@@ -228,7 +246,11 @@ final class Installer {
 			update_option('mycache_serve_path', 'dropin', false);
 			return __('.htaccess is not writable: pages are served by the PHP drop-in.', 'mycache');
 		}
-		$before = is_file($file) ? (string) file_get_contents($file) : '';
+		$before = is_file($file) ? file_get_contents($file) : '';
+		if (false === $before) { // Never write a file whose rules could not be read.
+			update_option('mycache_serve_path', 'dropin', false);
+			return __('.htaccess is not readable: pages are served by the PHP drop-in.', 'mycache');
+		}
 		$rest = self::stripLeftovers(self::stripBlock($before));
 		$cfg = Plugin::runtimeConfig();
 		if (self::isLiteSpeed()) {
@@ -319,14 +341,25 @@ final class Installer {
 		foreach (self::LEFTOVER_BLOCKS as $mark => $plugin) {
 			if (!in_array(basename($plugin), $active, true)) {
 				// WP Rocket adds its version to the BEGIN line only.
-				$src = (string) preg_replace('~^# BEGIN (' . $mark . ')[^\r\n]*\R.*?^# END \1[^\r\n]*\R*~ms', '', $src);
+				$src = preg_replace('~^# BEGIN (' . $mark . ')[^\r\n]*\R.*?^# END \1[^\r\n]*\R*~ms', '', $src) ?? $src; // Null: no END line in a huge file.
 			}
 		}
 		return $src;
 	}
 
 	private static function stripBlock(string $src): string {
-		return (string) preg_replace('~' . preg_quote(self::MARK_BEGIN, '~') . '.*?' . preg_quote(self::MARK_END, '~') . '\R*~s', '', $src);
+		// Not a regex: a block without its END line in a huge file hits the backtrack limit.
+		$at = 0;
+		while (false !== ($to = strpos($src, self::MARK_END, $at))) {
+			$from = strrpos(substr($src, $at, $to - $at), self::MARK_BEGIN); // The nearest one: lines after an earlier BEGIN without END may be the user's.
+			if (false === $from) {
+				$at = $to + strlen(self::MARK_END);
+				continue;
+			}
+			$at += $from;
+			$src = substr($src, 0, $at) . ltrim(substr($src, $to + strlen(self::MARK_END)), "\r\n");
+		}
+		return $src;
 	}
 
 	/**

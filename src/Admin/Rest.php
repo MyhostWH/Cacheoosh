@@ -22,6 +22,7 @@ final class Rest {
 		]);
 
 		$route('/status', 'GET', static fn() => rest_ensure_response(self::status()));
+		$route('/health', 'GET', static fn() => rest_ensure_response(Health::cache())); // Site Health's background test.
 		$route('/search-index', 'GET', static function () {
 			// REST runs in the site language; the index must match the labels this user sees.
 			$switched = switch_to_locale(get_user_locale()); // switch_to_user_locale() needs WP 6.2.
@@ -60,9 +61,10 @@ final class Rest {
 			return rest_ensure_response($res);
 		});
 		$route('/preload', 'POST', static function () {
+			Preload::unpause();
 			Preload::enqueue(Preload::defaultUrls(), true);
-			Preload::run();
-			return rest_ensure_response(['ok' => true, 'messages' => [__('Preload started. It continues in the background.', 'mycache')]]);
+			$r = Preload::run();
+			return rest_ensure_response(['ok' => 'ran' === $r['state'] && '' === $r['paused'], 'messages' => [Preload::summary($r)]]);
 		});
 		$route('/gc', 'POST', static function () {
 			Preload::gc();
@@ -98,8 +100,8 @@ final class Rest {
 			]);
 		});
 		$route('/refresh', 'POST', static function () {
-			Preload::gc(); // The hourly cleanup, now: it also measures the cache.
-			return rest_ensure_response(['ok' => true, 'messages' => [__('Counts updated.', 'mycache')]]);
+			$full = Preload::gc(); // The hourly cleanup, now: it also measures the cache.
+			return rest_ensure_response(['ok' => true, 'messages' => [$full ? __('Counts updated.', 'mycache') : __('The cache is too large to count in one go. The counts shown are from the last full count; the next cleanup continues counting.', 'mycache')]]);
 		});
 		$route('/settings', 'POST', [self::class, 'saveSettings']);
 		// Deletes everything: never widened by the mycache_capability filter.
