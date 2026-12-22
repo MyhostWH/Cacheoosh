@@ -25,6 +25,13 @@ final class Purger {
 	public const REWARM_HOOK = 'mycache_rewarm';
 	public const COMMENT_LISTS_HOOK = 'mycache_comment_lists';
 
+	/** Options printed on many pages. The WooCommerce ones also change through REST and WP-CLI, without its settings screen. */
+	private const PRINTED_OPTIONS = [
+		'site_icon', 'site_logo', 'sticky_posts', 'date_format', 'time_format', 'timezone_string', 'gmt_offset', 'WPLANG',
+		'woocommerce_currency_pos', 'woocommerce_price_thousand_sep', 'woocommerce_price_decimal_sep', 'woocommerce_price_num_decimals', 'woocommerce_price_display_suffix',
+		'woocommerce_hide_out_of_stock_items', 'woocommerce_stock_format', 'woocommerce_default_catalog_orderby', 'woocommerce_coming_soon', 'woocommerce_store_pages_only',
+	];
+
 	public static function register(): void {
 		add_action('transition_post_status', [self::class, 'onStatus'], 10, 3);
 		add_action('save_post', [self::class, 'onSave'], 10, 2);
@@ -40,9 +47,14 @@ final class Purger {
 		add_action('woocommerce_variation_set_stock_status', [self::class, 'onPostId']);
 
 		$all = [self::class, 'all'];
-		foreach (['switch_theme', 'customize_save_after', 'wp_update_nav_menu', 'update_option_sidebars_widgets', 'permalink_structure_changed', 'update_option_blogname', 'update_option_blogdescription', 'update_option_blog_public', 'update_option_show_on_front', 'update_option_page_on_front', 'update_option_page_for_posts', 'update_option_posts_per_page', 'update_option_woocommerce_currency', 'update_option_woocommerce_tax_display_shop', 'update_option_woocommerce_prices_include_tax', 'activated_plugin', 'deactivated_plugin', 'attachment_updated', 'elementor/core/files/clear_cache', 'update_option_cbp_settings'] as $hook) {
+		foreach (['switch_theme', 'customize_save_after', 'wp_update_nav_menu', 'update_option_sidebars_widgets', 'permalink_structure_changed', 'update_option_blogname', 'update_option_blogdescription', 'update_option_blog_public', 'update_option_show_on_front', 'update_option_page_on_front', 'update_option_page_for_posts', 'update_option_posts_per_page', 'update_option_woocommerce_currency', 'update_option_woocommerce_tax_display_shop', 'update_option_woocommerce_prices_include_tax', 'activated_plugin', 'deactivated_plugin', 'attachment_updated', 'elementor/core/files/clear_cache', 'update_option_cbp_settings', 'woocommerce_settings_saved', 'gform_after_save_form'] as $hook) {
 			add_action($hook, $all);
 		}
+		foreach (self::PRINTED_OPTIONS as $option) {
+			add_action('update_option_' . $option, $all);
+			add_action('add_option_' . $option, $all); // Some do not exist until first saved.
+		}
+		add_action('acf/save_post', [self::class, 'onAcfSave'], 20);
 		// Widget text lives in widget_* options; sidebars_widgets only changes when widgets move.
 		add_action('updated_option', static fn($option) => str_starts_with((string) $option, 'widget_') && self::all());
 		add_action('profile_update', [self::class, 'onProfile'], 10, 2);
@@ -159,24 +171,25 @@ final class Purger {
 		}
 	}
 
-	public static function onUpgrade(mixed $upgrader, array $extra): void {
-		// Core, theme, our own or an integration plugin's update changes markup or assets site-wide:
-		// cached HTML must not keep pointing at the old builder CSS/JS after the files are replaced.
-		$type = $extra['type'] ?? '';
-		$plugins = array_map('dirname', (array) ($extra['plugins'] ?? (isset($extra['plugin']) ? [$extra['plugin']] : [])));
-		if ('theme' === $type || 'core' === $type || array_intersect($plugins, self::integrationPlugins())) {
-			self::afterUpdate();
+	/** ACF options pages (headers, footers, contact details) print anywhere. Posts, terms and users purge through their own hooks. */
+	public static function onAcfSave(mixed $id): void {
+		if (function_exists('acf_decode_post_id') && 'option' === (acf_decode_post_id($id)['type'] ?? '')) {
+			self::all();
 		}
 	}
 
-	/** Plugin folders whose update changes front-end markup or assets. */
-	public static function integrationPlugins(): array {
-		$own = dirname(plugin_basename(MYCACHE_FILE));
-		return (array) apply_filters('mycache_integration_plugins', [
-			$own, 'elementor', 'elementor-pro', 'pro-elements', 'woocommerce', 'polylang', 'polylang-pro', 'sitepress-multilingual-cms', 'woocommerce-multilingual',
-			'translatepress-multilingual', 'weglot', 'jet-engine', 'jet-smart-filters', 'jet-theme-core', 'jet-woo-builder', 'jet-popup', 'oxygen', 'bb-plugin', 'breakdance',
-			'brizy', 'brizy-pro', 'woo-multi-currency', 'woocommerce-currency-switcher', 'woocommerce-aelia-currencyswitcher', 'yith-multi-currency-switcher-for-woocommerce',
-		]);
+	public static function onUpgrade(mixed $upgrader, array $extra): void {
+		// Any update may rename or remove CSS and JS files that cached pages link to.
+		$type = $extra['type'] ?? '';
+		if ('plugin' === $type && 'install' === ($extra['action'] ?? '')) { // A new plugin, or a zip uploaded over an active one.
+			$file = is_object($upgrader) && method_exists($upgrader, 'plugin_info') ? (string) $upgrader->plugin_info() : '';
+			if ('' === $file || !in_array(dirname($file), array_map('dirname', (array) get_option('active_plugins', [])), true)) {
+				return;
+			}
+		}
+		if (in_array($type, ['core', 'theme', 'plugin'], true)) {
+			self::afterUpdate();
+		}
 	}
 
 	/**
@@ -266,6 +279,7 @@ final class Purger {
 			'et_pb_layout', 'et_header_layout', 'et_footer_layout', 'et_body_layout', 'et_template', 'et_theme_options', 'brizy-layout', 'brizy-global-block',
 			'jet-theme-core', 'jet-popup', 'jet-engine', 'jet-smart-filters', 'jet-woo-builder',
 			'kadence_header', 'kadence_navigation', 'kadence_form', 'spectra-popup', // Kadence headers, menus and forms, Spectra popups
+			'wpcf7_contact_form', 'wpforms', // Forms are embedded in pages and widgets.
 			'wp_font_family', 'wp_font_face', // Font Library: Beaver Builder deletes all its layout CSS on these saves.
 		];
 		return (array) apply_filters('mycache_purge_all_post_types', $types);
@@ -364,7 +378,9 @@ final class Purger {
 
 	public static function purgeUrl(string $url): int {
 		$host = strtolower((string) wp_parse_url($url, PHP_URL_HOST));
-		$path = PathNormalizer::normalize((string) wp_parse_url($url, PHP_URL_PATH) ?: '/', str_ends_with((string) get_option('permalink_structure'), '/'));
+		$home = \MyHost\MyCache\Plugin::homePath();
+		$path = (string) wp_parse_url($url, PHP_URL_PATH) ?: '/';
+		$path = rawurldecode($path) . '/' === $home ? $home : PathNormalizer::normalize($path, str_ends_with((string) get_option('permalink_structure'), '/'), $home);
 		if ('' === $host || null === $path) {
 			return 0;
 		}

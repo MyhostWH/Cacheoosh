@@ -24,6 +24,8 @@ final class RulesBuilder {
 		// User bypass paths are never stored (Runtime checks them), so the fast path can't find them anyway.
 		$pathRe = 'wp-admin/|wp-json/|wp-content/|wp-includes/|feed/';
 		$slash = $cfg['trailing_slash'] ? '' : '/';
+		// shortcut: a subfolder name with other characters keeps its home page out of these rules, so the self-test drops TURBO and the drop-in serves the site; quote it if such a site shows up.
+		$home = '/' !== $cfg['home_path'] && self::clean($cfg['home_path']) === $cfg['home_path'] ? preg_quote(rtrim($cfg['home_path'], '/'), '~') : '';
 
 		$devices = $cfg['mobile'] ? ['-mobile' => true, '' => false] : ['' => null];
 		$encodings = [];
@@ -48,7 +50,15 @@ final class RulesBuilder {
 					$out[] = 'RewriteCond %{HTTP_HOST} ^' . preg_quote($host, '~') . '\.?(:\d+)?$ [NC]'; // Port and trailing dot allowed, like Runtime::decide.
 					$out[] = $cfg['https_only'] ? 'RewriteCond %{HTTPS} on' : 'RewriteCond %{HTTPS} !on';
 					$out[] = 'RewriteCond %{HTTP_COOKIE} !(' . $cookieRe . ') [NC]';
-					$out[] = $cfg['trailing_slash'] ? 'RewriteCond %{REQUEST_URI} /$' : 'RewriteCond %{REQUEST_URI} !/$';
+					if ($cfg['trailing_slash']) {
+						$out[] = 'RewriteCond %{REQUEST_URI} /$';
+					} elseif ('' === $home) {
+						$out[] = 'RewriteCond %{REQUEST_URI} !./$'; // "/" itself is the home page.
+					} else {
+						$out[] = 'RewriteCond %{REQUEST_URI} !./$ [OR]';
+						$out[] = 'RewriteCond %{REQUEST_URI} ^' . $home . '/$'; // The home page keeps its slash.
+						$out[] = 'RewriteCond %{REQUEST_URI} !^' . $home . '$'; // Without it WordPress redirects.
+					}
 					$out[] = 'RewriteCond %{REQUEST_URI} !^/(' . $pathRe . ')';
 					$out[] = 'RewriteCond %{REQUEST_URI} !\.php';
 					if (true === $isMobile) {

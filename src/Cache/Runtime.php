@@ -28,6 +28,11 @@ final class Runtime {
 	/** Response headers Store saves next to a page (index….html.h) and serve() sends again, lowercase. */
 	public const SECURITY_HEADERS = ['content-security-policy', 'x-frame-options', 'referrer-policy', 'permissions-policy', 'strict-transport-security', 'x-content-type-options'];
 
+	/** An expired page is still sent for this many seconds while another visitor rebuilds it… */
+	public const STALE_WAIT = 30;
+	/** …but not one that expired longer ago than this: its content and form tokens may be too old. */
+	public const STALE_MAX = 1800;
+
 	/** @param array<string,mixed> $cfg */
 	public function __construct(private readonly array $cfg) {}
 
@@ -48,6 +53,7 @@ final class Runtime {
 			'hosts' => [],
 			'base' => '',
 			'trailing_slash' => true,
+			'home_path' => '/', // Decoded, with its slash: "/blog/" for a site in a subfolder.
 			'https_only' => true,
 			'trust_proxy' => false,
 			'ttl' => 36000, // Lifetime of a page, in seconds.
@@ -131,7 +137,7 @@ final class Runtime {
 		}
 
 		$uri = (string) ($server['REQUEST_URI'] ?? '');
-		$path = PathNormalizer::normalize($uri, (bool) $c['trailing_slash']);
+		$path = PathNormalizer::normalize($uri, (bool) $c['trailing_slash'], (string) ($c['home_path'] ?? '/'));
 		if (null === $path || str_contains($path, '.php') || $this->hasPrefix($path, array_merge(['/wp-admin/', '/wp-json/', '/wp-content/', '/wp-includes/', '/feed/'], $c['bypass_paths']))) {
 			return new Decision('path');
 		}
@@ -198,7 +204,12 @@ final class Runtime {
 		}
 		$file = $d->path();
 		$mtime = @filemtime($file);
-		if (false === $mtime || $mtime + (int) $this->cfg['ttl'] < time()) {
+		if (false === $mtime) {
+			return false;
+		}
+		$expires = $mtime + (int) $this->cfg['ttl'];
+		$stale = $expires < time();
+		if ($stale && !$this->rebuilding($file, $expires, $server)) {
 			return false;
 		}
 		[$send, $encoding] = self::encoded($file, $server);
@@ -221,7 +232,7 @@ final class Runtime {
 		header('Vary: Accept-Encoding' . ($this->cfg['mobile'] ? ', User-Agent, Sec-CH-UA-Mobile' : ''));
 		header('X-LiteSpeed-Cache-Control: no-cache');
 		if ($this->cfg['debug']) {
-			header('X-MyCache-Cache: HIT-FAST');
+			header('X-MyCache-Cache: ' . ($stale ? 'HIT-STALE' : 'HIT-FAST'));
 		}
 		foreach (self::savedHeaders($file) as $h) {
 			header($h, false); // Two saved lines with one name (two CSPs) both go out.
@@ -243,6 +254,39 @@ final class Runtime {
 		}
 		fclose($fh);
 		return true;
+	}
+
+	/**
+	 * True when another visitor is already rebuilding this expired page, so this one may get the old copy.
+	 * False: render it; the first such request leaves a lock, which FileStore::storePage() removes.
+	 * A lock nobody removed (failed or unsaved render) counts for STALE_WAIT seconds, then every visit renders as before.
+	 */
+	public function rebuilding(string $file, int $expired, array $server): bool {
+		if ($expired < time() - self::STALE_MAX) {
+			return false;
+		}
+		$lock = $file . '.lock';
+		$since = @filemtime($lock);
+		if (false !== $since) {
+			return $since >= time() - self::STALE_WAIT;
+		}
+		// Only a visit whose render Store::reason() may save can hold the lock: no HEAD, tracking parameters, other forms of the host or shopper cookies.
+		if ('GET' !== ($server['REQUEST_METHOD'] ?? '') || str_contains((string) ($server['REQUEST_URI'] ?? ''), '?')
+			|| !in_array(strtolower((string) ($server['HTTP_HOST'] ?? '')), $this->cfg['hosts'], true)) {
+			return false;
+		}
+		$skip = array_map(static fn($p) => strtr((string) $p, '. ', '__'), (array) ($this->cfg['store_skip_cookies'] ?? []));
+		foreach (array_keys($_COOKIE) as $name) {
+			if ($this->hasPrefix((string) $name, $skip)) {
+				return false;
+			}
+		}
+		$fh = @fopen($lock, 'x'); // Atomic: one winner.
+		if (false === $fh) {
+			return is_file($lock);
+		}
+		fclose($fh);
+		return false;
 	}
 
 	/** Security headers saved with the page (sidecar $file.h), re-checked against the allowlist. @return list<string> */

@@ -130,8 +130,15 @@ final class HtmlOptimizer {
 		$i = -1;
 		$first = null;
 		$preloaded = [];
-		while ($p->next_tag()) {
+		$picture = false;
+		while ($p->next_tag(['tag_closers' => 'visit'])) {
 			$tag = $p->get_tag();
+			if ('PICTURE' === $tag) {
+				$picture = !$p->is_tag_closer();
+			}
+			if ($p->is_tag_closer()) {
+				continue;
+			}
 			if ('LINK' === $tag && 'preload' === strtolower((string) $p->get_attribute('rel'))) {
 				$preloaded[] = (string) $p->get_attribute('href');
 				continue;
@@ -141,7 +148,7 @@ final class HtmlOptimizer {
 			}
 			$i++;
 			$src = (string) $p->get_attribute('src');
-			$cand = [$i, $src, (string) $p->get_attribute('srcset'), (string) $p->get_attribute('sizes')];
+			$cand = [$i, $src, (string) $p->get_attribute('srcset'), (string) $p->get_attribute('sizes'), $picture];
 			if ('high' === $p->get_attribute('fetchpriority')) {
 				$first = $cand;
 				break;
@@ -156,9 +163,9 @@ final class HtmlOptimizer {
 		if (null === $first) {
 			return [-1, ''];
 		}
-		[$i, $src, $srcset, $sizes] = $first;
-		if (in_array($src, $preloaded, true)) {
-			return [$i, '']; // Already preloaded by core, the theme or another plugin.
+		[$i, $src, $srcset, $sizes, $inPicture] = $first;
+		if ($inPicture || in_array($src, $preloaded, true)) {
+			return [$i, '']; // The browser may pick a <source> instead; or already preloaded by core, the theme or another plugin.
 		}
 		$e = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES);
 		$link = '<link rel="preload" as="image" href="' . $e($src) . '"'

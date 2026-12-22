@@ -18,6 +18,9 @@ final class Store {
 		'~(ElementorProFrontendConfig\s*=\s*\{"ajaxurl":"[^"]*",)"nonce":"[a-f0-9]{10}"~',
 	];
 
+	/** Starts the comment at the end of every saved copy; the visitor who made it gets the page without it. */
+	public const STAMP = '<!-- MyCache: stored';
+
 	/** Output-buffer callback registered by advanced-cache.php. */
 	public static function capture(string $html, int $phase): string {
 		$d = $GLOBALS['mycache_decision'] ?? null;
@@ -41,7 +44,7 @@ final class Store {
 			$reason = 'purge-due'; // Started before a purge time: TURBO would serve this copy with no purge check.
 		}
 		if ('' === $reason) {
-			$stamp = "\n<!-- MyCache: stored " . gmdate('Y-m-d H:i:s') . ' UTC -->';
+			$stamp = "\n" . self::STAMP . ' ' . gmdate('Y-m-d H:i:s') . ' UTC -->';
 			// A page carrying a WordPress token that may be checked lives only as long as the token stays
 			// valid: backdate it so the drop-in, .htaccess (via GC) and preload all see the short life.
 			$short = isset($cfg['ttl_short']) && $cfg['ttl_short'] < $cfg['ttl'] && self::hasUnknownNonce($html, (array) apply_filters('mycache_safe_nonce_patterns', self::SAFE_NONCES));
@@ -61,10 +64,15 @@ final class Store {
 		if ($cfg['mobile'] && !headers_sent()) {
 			header('Vary: User-Agent, Sec-CH-UA-Mobile', false); // Same variance as the cached copy, for shared caches.
 		}
-		if ($cfg['debug'] && !headers_sent()) {
+		if (!headers_sent() && self::showsState($cfg, $_SERVER)) {
 			header('X-MyCache-Cache: ' . ('' === $reason ? 'MISS-SAVED' : 'LIVE-' . $reason));
 		}
 		return $html;
+	}
+
+	/** Debug header on, or this is our own preload, which needs to see that this site answered (Loopback::ours). WordPress-free. */
+	public static function showsState(array $cfg, array $server): bool {
+		return $cfg['debug'] || (new Runtime($cfg))->wantsRefresh($server);
 	}
 
 	/** The security header lines (Runtime::SECURITY_HEADERS) of a response, for the page's sidecar. WordPress-free. */

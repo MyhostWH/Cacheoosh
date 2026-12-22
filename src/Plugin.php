@@ -171,6 +171,11 @@ final class Plugin {
 		}
 	}
 
+	/** Decoded path of the home page, with its slash: "/", or "/blog/" for a site in a subfolder. */
+	public static function homePath(): string {
+		return rtrim(rawurldecode((string) wp_parse_url((string) get_option('home'), PHP_URL_PATH)), '/') . '/';
+	}
+
 	/** @return array<string,mixed> Config consumed by the drop-in and RulesBuilder. */
 	public static function runtimeConfig(): array {
 		$s = Settings::all();
@@ -193,6 +198,7 @@ final class Plugin {
 			'base' => wp_normalize_path(FileStore::pages()), // Web and CLI may differ in slashes on Windows; the hash must not.
 			'base_url' => (string) wp_parse_url(content_url('/cache/mycache/pages'), PHP_URL_PATH),
 			'trailing_slash' => str_ends_with((string) get_option('permalink_structure'), '/'),
+			'home_path' => self::homePath(),
 			'https_only' => str_starts_with((string) get_option('home'), 'https://'), // The scheme cached (only one). Options, not home_url(): its scheme follows the request.
 			'trust_proxy' => defined('MYCACHE_TRUST_PROXY') && MYCACHE_TRUST_PROXY,
 			'ttl' => (int) $s['ttl_days'] > 0 ? (int) $s['ttl_days'] * DAY_IN_SECONDS : 10 * YEAR_IN_SECONDS, // 0 = until purged.
@@ -214,7 +220,7 @@ final class Plugin {
 			'encodings' => $encodings,
 			'harmless_cookies' => self::harmlessCookies(),
 			'purge_at' => self::purgeTimes(),
-			'rules_version' => 3, // Bump when RulesBuilder output changes: the config hash then rewrites rules on existing sites.
+			'rules_version' => 4, // Bump when RulesBuilder output changes: the config hash then rewrites rules on existing sites.
 		]);
 	}
 

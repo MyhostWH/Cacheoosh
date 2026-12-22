@@ -15,9 +15,10 @@ final class PathNormalizer {
 	/**
 	 * @param string $uri           Raw request URI or permalink path (may include query/fragment).
 	 * @param bool   $trailingSlash Whether the permalink structure ends in a slash.
+	 * @param string $home          Decoded path of the home page, with its slash ("/blog/" for a site in a subfolder).
 	 * @return string|null Canonical directory path ending in "/", or null to bypass.
 	 */
-	public static function normalize(string $uri, bool $trailingSlash): ?string {
+	public static function normalize(string $uri, bool $trailingSlash, string $home = '/'): ?string {
 		$path = strtok($uri, '?'); // A raw "#" stays in and is refused below: browsers never send fragments.
 		if (false === $path || '' === $path || '/' !== $path[0]) {
 			return null;
@@ -41,8 +42,11 @@ final class PathNormalizer {
 			}
 		}
 
-		if ('/' === $path) {
-			return '/';
+		if ('/' === $path || $home === $path) {
+			return $path; // The home page has its slash whatever the permalinks are (redirect_canonical).
+		}
+		if ($home === $path . '/') {
+			return null; // Redirected to the form with the slash.
 		}
 		$endsWithSlash = str_ends_with($path, '/');
 		if ($endsWithSlash !== $trailingSlash) {

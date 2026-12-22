@@ -39,7 +39,12 @@
 	};
 
 	// Server-rendered status stays the single source of truth: reload after state changes.
-	const reloadSoon = () => setTimeout(() => location.reload(), 1200);
+	const reloadSoon = () => {
+		sessionStorage.setItem('mcToast', toast.textContent); // Shown again after the reload.
+		setTimeout(() => location.reload(), 1200);
+	};
+	show([sessionStorage.getItem('mcToast')], true);
+	sessionStorage.removeItem('mcToast');
 	const formData = (form) => {
 		const data = {};
 		for (const el of form.elements) {
@@ -512,8 +517,11 @@
 		const btn = e.target.closest('[data-mc]');
 		if (btn) {
 			const action = btn.dataset.mc;
-			if (cfg.confirm[action] && !confirm(cfg.confirm[action])) return;
-			if (await call(action)) reloadSoon();
+			if (btn.classList.contains('is-busy') || (cfg.confirm[action] && !confirm(cfg.confirm[action]))) return;
+			// Not disabled: Firefox keeps that across the reload.
+			btn.classList.add('is-busy');
+			if (await call(action)) return reloadSoon();
+			btn.classList.remove('is-busy');
 			return;
 		}
 		const clean = e.target.closest('[data-mc-clean]');

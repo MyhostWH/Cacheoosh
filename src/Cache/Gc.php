@@ -45,8 +45,8 @@ final class Gc {
 			} catch (\RuntimeException $e) {
 				return; // Deleted mid-walk (a purge or another GC pass): nothing to count.
 			}
-			if (str_starts_with($name, '.tmp-') || '.purged' === $name || '.purged-content' === $name) {
-				// Temp files of failed writes; purge markers once no render from before the purge can still be running.
+			if (str_starts_with($name, '.tmp-') || '.purged' === $name || '.purged-content' === $name || str_ends_with($name, '.lock')) {
+				// Temp files of failed writes; locks of rebuilds that never finished; purge markers once no render from before the purge can still be running.
 				if ($mtime < $now - 3600 && @unlink($path)) {
 					return;
 				}
