@@ -1,6 +1,17 @@
 # Changelog
 
-All notable changes to MyCache. Versions follow [semantic versioning](https://semver.org/).
+All notable changes to Cacheoosh (called MyCache before 0.2.24). Versions follow [semantic versioning](https://semver.org/).
+
+## 0.2.24 - 2026-12-24
+
+- New name: Cacheoosh. Settings, cached pages, filters, WP-CLI commands and response headers stay the same.
+- Updates now refresh the small file WordPress loads before the cache, not only the settings.
+- Purge page works when the address is typed without its last slash.
+- Sites on their own port (such as :8443) now save pages.
+- The setup wizard says that Recommended copies the site's Google Fonts.
+- Pages that show details of the visitor's request are no longer saved for everyone.
+- Pages that another plugin changes at the very last moment are no longer saved without that change.
+- The readme says exactly what the two optional Google features send.
 
 ## 0.2.23 - 2026-12-23
 

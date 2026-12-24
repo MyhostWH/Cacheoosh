@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace MyHost\MyCache\Optimize;
 
 use MyHost\MyCache\Cache\PathNormalizer;
+use MyHost\MyCache\Cache\Store;
 use MyHost\MyCache\Settings;
 
 /**
@@ -14,6 +15,9 @@ final class Optimizer {
 
 	/** Query parameters of page-builder editors and previews: never optimise those requests. */
 	private const BUILDER_PARAMS = ['elementor-preview', 'elementor_library', 'bricks', 'ct_builder', 'fl_builder', 'et_fb', 'breakdance', 'preview', 'customize_changeset_uuid', 'vc_editable', 'tve', 'brizy-edit'];
+
+	/** Open output buffers before ours; null: ours is not open. */
+	private static ?int $level = null;
 
 	public static function register(): void {
 		$s = Settings::all();
@@ -111,18 +115,30 @@ final class Optimizer {
 		if (self::skip()) {
 			return;
 		}
-		ob_start(static function (string $html, int $phase): string {
-			// Only a single complete buffer is a whole document.
-			if (($phase & PHP_OUTPUT_HANDLER_START) === 0 || ($phase & PHP_OUTPUT_HANDLER_FINAL) === 0 || 200 !== http_response_code()) {
-				return $html;
-			}
-			$s = Settings::all();
-			$o = array_intersect_key($s, HtmlOptimizer::off());
-			if (is_admin_bar_showing()) {
-				$o['delay_js'] = false; // The admin bar needs its scripts at once.
-			}
-			return HtmlOptimizer::process($html, $o);
-		});
+		// Not the template buffer of WordPress 6.9+: Elementor turns that one off on every site it runs on.
+		self::$level = ob_get_level();
+		ob_start(static fn(string $html, int $phase): string => Store::whole($phase) ? self::optimize($html) : $html);
+		add_action('shutdown', [self::class, 'closeBuffer'], 1); // Like WordPress itself: other plugins finish their own buffers at 0.
+	}
+
+	/** Closes the buffer startBuffer() opened, with any opened later on top of it. */
+	public static function closeBuffer(): void {
+		// A buffer opened as non-removable stops the loop: ending it would print a notice into the page.
+		while (null !== self::$level && ob_get_level() > self::$level && ((ob_get_status()['flags'] ?? 0) & PHP_OUTPUT_HANDLER_REMOVABLE) && ob_end_flush());
+		self::$level = null;
+	}
+
+	/** The optimised form of a whole page. */
+	public static function optimize(string $html): string {
+		if (200 !== http_response_code()) {
+			return $html;
+		}
+		$s = Settings::all();
+		$o = array_intersect_key($s, HtmlOptimizer::off());
+		if (is_admin_bar_showing()) {
+			$o['delay_js'] = false; // The admin bar needs its scripts at once.
+		}
+		return HtmlOptimizer::process($html, $o);
 	}
 
 	/** True when this request must not be optimised. */
@@ -144,7 +160,7 @@ final class Optimizer {
 		if (function_exists('is_cart') && (is_cart() || is_checkout() || is_account_page())) {
 			return true;
 		}
-		$uri = (string) wp_unslash($_SERVER['REQUEST_URI'] ?? '/'); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- raw path, only normalized and compared, never printed; must match the drop-in byte for byte.
+		$uri = esc_url_raw(wp_unslash((string) ($_SERVER['REQUEST_URI'] ?? '/')));
 		$path = PathNormalizer::normalize($uri, true) ?? PathNormalizer::normalize($uri, false) ?? '';
 		foreach (Settings::get('opt_exclude_paths') as $prefix) {
 			if (str_starts_with($path, $prefix)) {

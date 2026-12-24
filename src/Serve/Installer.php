@@ -41,23 +41,23 @@ final class Installer {
 		$msg = [];
 		if (is_multisite()) {
 			// One drop-in, wp-config.php, .htaccess and cache folder serve every site: a subsite admin must not control them.
-			return self::fail(__('MyCache does not support multisite networks yet.', 'mycache'));
+			return self::fail(__('Cacheoosh does not support multisite networks yet.', 'cacheoosh'));
 		}
 
 		if ('direct' !== get_filesystem_method([], WP_CONTENT_DIR)) {
-			return self::fail(__('Disk caching needs direct filesystem access, which this server does not allow.', 'mycache'));
+			return self::fail(__('Disk caching needs direct filesystem access, which this server does not allow.', 'cacheoosh'));
 		}
 		if (!wp_is_writable(WP_CONTENT_DIR)) {
-			return self::fail(__('wp-content is not writable.', 'mycache'));
+			return self::fail(__('wp-content is not writable.', 'cacheoosh'));
 		}
 		if (defined('LSCWP_V')) {
-			return self::fail(__('The LiteSpeed Cache plugin is active. Deactivate it first; two page caches break sites.', 'mycache'));
+			return self::fail(__('The LiteSpeed Cache plugin is active. Deactivate it first; two page caches break sites.', 'cacheoosh'));
 		}
 		$dropin = WP_CONTENT_DIR . '/advanced-cache.php';
 		if (is_file($dropin) && !self::isOurDropin()) {
 			return self::fail(sprintf(
 				/* translators: %s: file path */
-				__('Another page cache owns %s. Deactivate that plugin first; MyCache will not run two page caches.', 'mycache'),
+				__('Another page cache owns %s. Deactivate that plugin first; Cacheoosh will not run two page caches.', 'cacheoosh'),
 				'wp-content/advanced-cache.php'
 			));
 		}
@@ -66,15 +66,15 @@ final class Installer {
 		$stopped = $wasOn && !self::isOurDropin(); // A failed write stopped serving and kept the pages (failWrite).
 		Settings::update(['enabled' => true]);
 		if (!self::writeConfig()) {
-			return self::failWrite($wasOn, __('Could not write the cache configuration file.', 'mycache'));
+			return self::failWrite($wasOn, __('Could not write the cache configuration file.', 'cacheoosh'));
 		}
 		if (!FileStore::atomicWrite($dropin, (string) file_get_contents(MYCACHE_DIR . 'dropins/advanced-cache.php'))) {
-			return self::failWrite($wasOn, __('Could not write wp-content/advanced-cache.php.', 'mycache'));
+			return self::failWrite($wasOn, __('Could not write wp-content/advanced-cache.php.', 'cacheoosh'));
 		}
 
 		// The constant stays defined after disable() took the line out earlier in this request.
 		if ((!(defined('WP_CACHE') && WP_CACHE) || self::$removedWpCache) && !self::addWpCache()) {
-			$msg[] = __('Add this line to wp-config.php, above "That\'s all, stop editing!":', 'mycache') . ' ' . self::WPCONFIG_LINE;
+			$msg[] = __('Add this line to wp-config.php, above "That\'s all, stop editing!":', 'cacheoosh') . ' ' . self::WPCONFIG_LINE;
 		}
 
 		if ($wasOn && Plugin::configStale()) {
@@ -235,21 +235,21 @@ final class Installer {
 		if (!\MyHost\MyCache\Settings::get('turbo')) {
 			self::removeRules();
 			update_option('mycache_serve_path', 'dropin', false);
-			return __('TURBO is off: pages are served by the PHP drop-in.', 'mycache');
+			return __('TURBO is off: pages are served by the PHP drop-in.', 'cacheoosh');
 		}
 		if (!self::serverSupportsRules()) {
 			update_option('mycache_serve_path', 'dropin', false);
-			return __('Server does not read .htaccess (for example nginx): pages are served by the PHP drop-in.', 'mycache');
+			return __('Server does not read .htaccess (for example nginx): pages are served by the PHP drop-in.', 'cacheoosh');
 		}
 		$file = self::htaccessPath();
 		if ((is_file($file) && !wp_is_writable($file)) || (!is_file($file) && !wp_is_writable(dirname($file)))) {
 			update_option('mycache_serve_path', 'dropin', false);
-			return __('.htaccess is not writable: pages are served by the PHP drop-in.', 'mycache');
+			return __('.htaccess is not writable: pages are served by the PHP drop-in.', 'cacheoosh');
 		}
 		$before = is_file($file) ? file_get_contents($file) : '';
 		if (false === $before) { // Never write a file whose rules could not be read.
 			update_option('mycache_serve_path', 'dropin', false);
-			return __('.htaccess is not readable: pages are served by the PHP drop-in.', 'mycache');
+			return __('.htaccess is not readable: pages are served by the PHP drop-in.', 'cacheoosh');
 		}
 		$rest = self::stripLeftovers(self::stripBlock($before));
 		$cfg = Plugin::runtimeConfig();
@@ -265,27 +265,27 @@ final class Installer {
 		if ('error' === $test) {
 			FileStore::atomicWrite($file, $before); // Site broke: restore at once.
 			update_option('mycache_serve_path', 'dropin', false);
-			return __('The fast-path rules could not be verified, so they were removed. Pages are served by the PHP drop-in.', 'mycache');
+			return __('The fast-path rules could not be verified, so they were removed. Pages are served by the PHP drop-in.', 'cacheoosh');
 		}
 		update_option('mycache_serve_path', $test, false);
 		if ('htaccess' !== $test && self::loadsRulesLater()) {
 			// The drop-in already serves (HIT-FAST): the rules are fine, the server has not loaded them yet.
 			wp_schedule_single_event(time() + self::RECHECK_DELAYS[1], self::RECHECK_HOOK, [1, $run]);
-			return __('TURBO rules are written, but LiteSpeed has not loaded them yet (this can take a few minutes). Pages are served by the PHP drop-in meanwhile; MyCache checks again and switches to TURBO by itself.', 'mycache');
+			return __('TURBO rules are written, but LiteSpeed has not loaded them yet (this can take a few minutes). Pages are served by the PHP drop-in meanwhile; Cacheoosh checks again and switches to TURBO by itself.', 'cacheoosh');
 		}
 		if ('htaccess' !== $test) {
 			FileStore::atomicWrite($file, $rest); // Unused rules only add risk (and WP-CLI guesses Apache from any .htaccess).
 			if (SelfTest::$phpHeaders) {
-				return __('The site sends security headers (such as Content-Security-Policy or X-Frame-Options) from PHP. Only the PHP drop-in can repeat them on cached pages, so it serves them. To use TURBO, set these headers in the web server configuration instead.', 'mycache');
+				return __('The site sends security headers (such as Content-Security-Policy or X-Frame-Options) from PHP. Only the PHP drop-in can repeat them on cached pages, so it serves them. To use TURBO, set these headers in the web server configuration instead.', 'cacheoosh');
 			}
 			if (SelfTest::$noHeaders && !self::isLiteSpeed()) {
-				return __('TURBO needs the Apache module mod_headers, which this server does not have turned on. Ask your host to turn it on, then click TURBO again. Pages are served by the PHP drop-in meanwhile.', 'mycache');
+				return __('TURBO needs the Apache module mod_headers, which this server does not have turned on. Ask your host to turn it on, then click TURBO again. Pages are served by the PHP drop-in meanwhile.', 'cacheoosh');
 			}
-			$msg = __('The web server did not serve from the fast-path rules, so they were removed. Pages are served by the PHP drop-in.', 'mycache');
+			$msg = __('The web server did not serve from the fast-path rules, so they were removed. Pages are served by the PHP drop-in.', 'cacheoosh');
 			/* translators: %s: value of the X-MyCache-Cache header, or an error message */
-			return '' === SelfTest::$got ? $msg : $msg . ' ' . sprintf(__('Test result: %s', 'mycache'), SelfTest::$got);
+			return '' === SelfTest::$got ? $msg : $msg . ' ' . sprintf(__('Test result: %s', 'cacheoosh'), SelfTest::$got);
 		}
-		return __('Fast path active: cached pages are served by the web server without PHP.', 'mycache');
+		return __('Fast path active: cached pages are served by the web server without PHP.', 'cacheoosh');
 	}
 
 	/** LiteSpeed serving the drop-in (so PHP and the cache work) without our rules yet. */

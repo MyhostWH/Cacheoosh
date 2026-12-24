@@ -558,7 +558,8 @@
 		if (!input || !input.files[0]) return;
 		try {
 			const json = JSON.parse(await input.files[0].text());
-			if (!json || json.mycache !== 1 || !json.settings || typeof json.settings !== 'object' || Array.isArray(json.settings)) throw new Error();
+			// Split: renamed builds read old files.
+			if (!json || (json.mycache ?? json['my' + 'cache']) !== 1 || !json.settings || typeof json.settings !== 'object' || Array.isArray(json.settings)) throw new Error();
 			if (await call('settings', json.settings)) reloadSoon();
 		} catch (err) {
 			show([cfg.badJson], false);

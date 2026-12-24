@@ -177,36 +177,36 @@ final class Preload {
 	public static function summary(array $r): string {
 		switch ($r['state']) {
 			case 'off':
-				return __('Preload is off. Turn it on in the Preload settings.', 'mycache');
+				return __('Preload is off. Turn it on in the Preload settings.', 'cacheoosh');
 			case 'held':
-				return __('Another plugin has paused preload.', 'mycache');
+				return __('Another plugin has paused preload.', 'cacheoosh');
 			case 'paused':
 				/* translators: %s: error message or HTTP status code */
-				return sprintf(__('Preload is paused and retries by itself: %s.', 'mycache'), $r['paused']);
+				return sprintf(__('Preload is paused and retries by itself: %s.', 'cacheoosh'), $r['paused']);
 			case 'full':
-				return __('The cache is nearly full, so preload waits for the next cleanup instead of pushing out older pages.', 'mycache');
+				return __('The cache is nearly full, so preload waits for the next cleanup instead of pushing out older pages.', 'cacheoosh');
 			case 'busy':
-				return __('Preload is already running. Its progress shows in the queue.', 'mycache');
+				return __('Preload is already running. Its progress shows in the queue.', 'cacheoosh');
 		}
 		if ('' !== $r['paused']) {
 			/* translators: %s: error message or HTTP status code */
-			return sprintf(__('Preload stopped and retries by itself: %s.', 'mycache'), $r['paused']);
+			return sprintf(__('Preload stopped and retries by itself: %s.', 'cacheoosh'), $r['paused']);
 		}
 		if (0 === $r['warmed'] + $r['unsaved'] + $r['left']) {
-			return __('Nothing to preload: every page in the list is already cached and fresh.', 'mycache');
+			return __('Nothing to preload: every page in the list is already cached and fresh.', 'cacheoosh');
 		}
 		/* translators: 1: pages fetched now, 2: pages still waiting */
-		$msg = sprintf(__('%1$d pages preloaded now, %2$d waiting.', 'mycache'), $r['warmed'], $r['left']);
+		$msg = sprintf(__('%1$d pages preloaded now, %2$d waiting.', 'cacheoosh'), $r['warmed'], $r['left']);
 		if ($r['unsaved']) {
 			/* translators: %d: pages that were fetched but not saved */
-			$msg .= ' ' . sprintf(__('%d could not be cached: missing pages, errors, redirects or pages that are never cached.', 'mycache'), $r['unsaved']);
+			$msg .= ' ' . sprintf(__('%d could not be cached: missing pages, errors, redirects or pages that are never cached.', 'cacheoosh'), $r['unsaved']);
 		}
 		if ($r['fresh']) {
 			/* translators: %d: pages skipped because they are already cached */
-			$msg .= ' ' . sprintf(__('%d already cached and fresh.', 'mycache'), $r['fresh']);
+			$msg .= ' ' . sprintf(__('%d already cached and fresh.', 'cacheoosh'), $r['fresh']);
 		}
 		if ($r['left']) {
-			$msg .= ' ' . __('The rest continues in the background.', 'mycache');
+			$msg .= ' ' . __('The rest continues in the background.', 'cacheoosh');
 		}
 		return $msg;
 	}
@@ -330,11 +330,11 @@ final class Preload {
 		$code = (int) wp_remote_retrieve_response_code($res);
 		if (self::cloudflareBlocked($res)) {
 			/* translators: %d: HTTP status code */
-			return sprintf(__('blocked by Cloudflare (%d)', 'mycache'), $code);
+			return sprintf(__('blocked by Cloudflare (%d)', 'cacheoosh'), $code);
 		}
 		if (401 === $code || 403 === $code) {
 			/* translators: %d: HTTP status code */
-			return sprintf(__('blocked (%d): allow the MyCache-Preload user agent in your firewall', 'mycache'), $code);
+			return sprintf(__('blocked (%d): allow the MyCache-Preload user agent in your firewall', 'cacheoosh'), $code);
 		}
 		return in_array($code, [429, 503, 508], true) ? (string) $code : '';
 	}

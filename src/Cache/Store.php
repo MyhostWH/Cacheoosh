@@ -21,6 +21,14 @@ final class Store {
 	/** Starts the comment at the end of every saved copy; the visitor who made it gets the page without it. */
 	public const STAMP = '<!-- MyCache: stored';
 
+	/**
+	 * True when an output-buffer callback got the whole page, on its way to the visitor. Early flushes mean partial output.
+	 * CLEAN: another plugin took the page out (ob_get_clean) and prints its own version, so this one must not be saved.
+	 */
+	public static function whole(int $phase): bool {
+		return ($phase & PHP_OUTPUT_HANDLER_START) && ($phase & PHP_OUTPUT_HANDLER_FINAL) && !($phase & PHP_OUTPUT_HANDLER_CLEAN);
+	}
+
 	/** Output-buffer callback registered by advanced-cache.php. */
 	public static function capture(string $html, int $phase): string {
 		$d = $GLOBALS['mycache_decision'] ?? null;
@@ -28,8 +36,7 @@ final class Store {
 		if (!$d instanceof Decision || !is_array($cfg)) {
 			return $html;
 		}
-		// Only a single, complete buffer is a whole document; early flushes mean partial output.
-		if (($phase & PHP_OUTPUT_HANDLER_START) === 0 || ($phase & PHP_OUTPUT_HANDLER_FINAL) === 0) {
+		if (!self::whole($phase)) {
 			Runtime::rendered(false);
 			return $html;
 		}
@@ -132,9 +139,28 @@ final class Store {
 
 	/** The page URL to index: validated host without a port (the drop-in strips it too), so preload never follows a visitor's port. */
 	public static function indexUrl(string $path): string {
-		$host = rtrim(strtolower((string) preg_replace('~:\d+$~', '', (string) wp_unslash($_SERVER['HTTP_HOST'] ?? ''))), '.'); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Same order as Runtime::decide; only compared.
+		$host = rtrim(strtolower((string) preg_replace('~:\d+$~', '', sanitize_text_field(wp_unslash((string) ($_SERVER['HTTP_HOST'] ?? ''))))), '.'); // Same order as Runtime::decide.
 		// The site's scheme, not is_ssl(): behind a TLS proxy is_ssl() is false and preload would skip every URL.
 		return (str_starts_with((string) get_option('home'), 'https://') ? 'https' : 'http') . '://' . $host . $path;
+	}
+
+	/**
+	 * The request header ('cookie' for a cookie) whose value the page holds raw, markup characters included.
+	 * Escaped copies cannot run and do not count; short values match by chance. WordPress-free.
+	 */
+	public static function reflected(string $html, array $server, array $cookies): string {
+		$values = array_map(static fn($v) => ['cookie', $v], array_values($cookies));
+		foreach ($server as $k => $v) {
+			if (str_starts_with((string) $k, 'HTTP_')) {
+				$values[] = [strtolower(strtr(substr((string) $k, 5), '_', '-')), $v];
+			}
+		}
+		foreach ($values as [$name, $v]) {
+			if (is_string($v) && strlen($v) >= 8 && false !== strpbrk($v, '<>"\'`') && str_contains($html, $v)) {
+				return $name;
+			}
+		}
+		return '';
 	}
 
 	/** True when the HTML holds a WordPress nonce (10 hex chars) not on the safe list. WordPress-free. */
@@ -160,7 +186,7 @@ final class Store {
 	private static function index(Decision $d, int $mtime = 0): void {
 		try {
 			[$posts, $terms, $tags] = Index::collected();
-			$path = (string) strtok((string) wp_unslash($_SERVER['REQUEST_URI'] ?? '/'), '?'); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- raw path, only normalized and compared, never printed; must match the drop-in byte for byte.
+			$path = (string) strtok(esc_url_raw(wp_unslash((string) ($_SERVER['REQUEST_URI'] ?? '/'))), '?');
 			$visit = !isset($_SERVER['HTTP_X_MYCACHE_REFRESH']); // Preload saves are not visits.
 			Index::record($d, self::indexUrl($path), $posts, $terms, $visit, $mtime, $tags);
 		} catch (\Throwable $e) {
@@ -274,7 +300,8 @@ final class Store {
 			}
 			$canonical = self::canonical();
 			$q = $GLOBALS['wp_query'] ?? null;
-			$path = (string) strtok((string) wp_unslash($_SERVER['REQUEST_URI'] ?? '/'), '?'); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- only compared.
+			$d = $GLOBALS['mycache_decision'] ?? null;
+			$path = $d instanceof Decision ? $d->uri : ''; // The path the page is saved under, checked by PathNormalizer.
 			// Single pages: WordPress cannot count the pages of a builder's list there, so the page before must link to it (unlinked()).
 			if ('' !== $canonical && self::isAlias($path, $canonical, is_singular() ? PHP_INT_MAX : max(1, (int) ($q->max_num_pages ?? 1)), max(1, (int) ($q->max_num_comment_pages ?? 1)))) {
 				return 'alias'; // Each such address would be one more copy: visitors could fill the disk with them.
@@ -307,12 +334,16 @@ final class Store {
 		if (strlen($html) < 255 || false === stripos($html, '</html>')) {
 			return 'not-html';
 		}
+		$echoed = self::reflected($html, wp_unslash($_SERVER), wp_unslash($_COOKIE)); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- only compared with the page; never stored or printed.
+		if ('' !== $echoed) {
+			return 'reflected:' . $echoed; // The theme printed this visitor's header raw: the shared copy would hand it to everyone.
+		}
 		if (self::hasStrippedParams($_GET, (array) ($cfg['strip_query'] ?? []))) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- reads the query only to decide caching; changes nothing.
 			return 'tracking'; // Rendered with ?utm_… in $_GET, which themes may echo: never the shared copy.
 		}
 		// The drop-in keys a page on the host minus port and trailing dot: only the exact form may make the shared copy (themes may print HTTP_HOST).
-		$host = strtolower((string) wp_unslash($_SERVER['HTTP_HOST'] ?? '')); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- only compared.
-		if (!in_array($host, (array) ($cfg['hosts'] ?? []), true)) {
+		$host = strtolower(sanitize_text_field(wp_unslash((string) ($_SERVER['HTTP_HOST'] ?? ''))));
+		if (!in_array($host, (array) ($cfg['host_forms'] ?? $cfg['hosts'] ?? []), true)) {
 			return 'host-form';
 		}
 		if (\MyHost\MyCache\Plugin::configStale()) {

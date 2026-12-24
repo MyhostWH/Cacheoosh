@@ -1,10 +1,10 @@
-=== MyCache ===
+=== Cacheoosh Page Cache ===
 Contributors: lolfust11
 Tags: cache, page cache, performance, speed, optimization
 Requires at least: 5.9
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 0.2.23
+Stable tag: 0.2.24
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,16 +12,16 @@ Fast page cache that serves pages without loading WordPress. One-click setup, an
 
 == Description ==
 
-MyCache saves each page of your site as a static file and sends that file to the next visitor, without running WordPress. Pages load faster, your server does far less work, and traffic spikes stop slowing the site down.
+Cacheoosh saves each page of your site as a static file and sends that file to the next visitor, without running WordPress. Pages load faster, your server does far less work, and traffic spikes stop slowing the site down.
 
 It is built to be safe on real sites: a short setup checks your server and turns the cache on with one click, a self-test confirms caching works before visitors get cached pages, and the right pages refresh by themselves when you edit content.
 
-= Why MyCache =
+= Why Cacheoosh =
 
 * **One-click setup.** Activating the plugin changes nothing on its own. The setup opens, checks your server, and turns on the cache with the level you pick: Safe (page cache only), Recommended (plus safe speed settings) or Manual. A self-test loads your own site and rolls back if caching does not work.
 * **Fully reversible.** Turning it off or deleting the plugin removes its cache, its server rules, the `WP_CACHE` line and its settings. Nothing is left behind.
 * **Fresh content without thinking about it.** Editing a post refreshes that post and every page that shows it: home, archives, categories, tags, authors, and pages with latest-posts or recent-comments lists.
-* **Never shows one visitor's data to another.** Logged-in users, carts, checkouts, account pages, password-protected posts and pages with per-visitor tokens are never saved as the shared copy.
+* **Never shows one visitor's data to another.** Pages made for logged-in users, carts, checkouts, account pages and password-protected posts are never saved. Pages with form tokens are saved for a shorter time, so the tokens stay valid.
 * **Light.** One small settings option, no external service, no tracking, no account.
 
 = Page cache =
@@ -78,9 +78,9 @@ Remove revisions, auto-drafts, trashed posts, spam and trashed comments, expired
 
 == Installation ==
 
-1. In your admin go to Plugins → Add New, search for "MyCache" and click Install, or upload the zip from Plugins → Add New → Upload.
-2. Activate MyCache.
-3. The setup opens in the MyCache screen. Pick a level and click "Turn on page cache". You can change every setting later.
+1. In your admin go to Plugins → Add New, search for "Cacheoosh" and click Install, or upload the zip from Plugins → Add New → Upload.
+2. Activate Cacheoosh.
+3. The setup opens in the Cacheoosh screen. Pick a level and click "Turn on page cache". You can change every setting later.
 
 == Frequently Asked Questions ==
 
@@ -90,11 +90,11 @@ No. Activating it changes nothing. The setup then asks you to pick a level, and 
 
 = Which servers does it work on? =
 
-Any server that runs WordPress 5.9+ and PHP 8.1+. On Apache and LiteSpeed it uses TURBO mode (served by the web server). On nginx and other servers it uses FAST mode (served by a small PHP file before WordPress loads). The MyCache screen shows which mode is active.
+Any server that runs WordPress 5.9+ and PHP 8.1+. On Apache and LiteSpeed it uses TURBO mode (served by the web server). On nginx and other servers it uses FAST mode (served by a small PHP file before WordPress loads). The Cacheoosh screen shows which mode is active.
 
 = Can I use it with another cache plugin? =
 
-No. Two page caches on one site cause stale or broken pages, so MyCache will not turn on while another plugin owns the page cache, or while LiteSpeed Cache is active. Deactivate the other cache plugin first. A server-level or CDN cache such as Cloudflare is fine.
+No. Two page caches on one site cause stale or broken pages, so Cacheoosh will not turn on while another plugin owns the page cache, or while LiteSpeed Cache is active. Deactivate the other cache plugin first. A server-level or CDN cache such as Cloudflare is fine.
 
 = Are logged-in users cached? =
 
@@ -106,7 +106,7 @@ Yes. Cart, checkout and account pages are never cached, and a page is never save
 
 = My page shows old content. What do I do? =
 
-Pages refresh by themselves when you edit content. If something else changed (for example a setting in another plugin), click "Purge all" in the admin bar or the MyCache screen.
+Pages refresh by themselves when you edit content. If something else changed (for example a setting in another plugin), click "Purge all" in the admin bar or the Cacheoosh screen.
 
 = How do I check that a page is cached? =
 
@@ -114,21 +114,21 @@ Open the page in a private window and look at the X-MyCache-Cache response heade
 
 = Does it work on multisite? =
 
-Not yet. MyCache supports single sites only.
+Not yet. Cacheoosh supports single sites only.
 
 = Does it send any data outside my site? =
 
-No. See External services below for the two optional Google features.
+Not unless you turn on one of two optional features. "Host Google Fonts on this site" makes your server ask Google for the fonts your site already uses, so Google sees your server's IP address and the font names. "YouTube preview images" makes visitors' browsers load video thumbnails from Google, so Google sees their IP address. The Recommended setup level turns on the first one. See External services below.
 
 = How do I remove it completely? =
 
-Deactivate and delete the plugin. MyCache removes its cache, its server rules, the `WP_CACHE` line in wp-config.php and its settings.
+Deactivate and delete the plugin. Cacheoosh removes its cache, its server rules, the `WP_CACHE` line in wp-config.php and its settings.
 
 == External services ==
 
-MyCache does not send data about your site or its visitors to MyCache or any analytics service. Two optional features connect to Google services. Both are off until you turn them on; the Recommended setup level turns on the first one:
+Cacheoosh has no servers of its own and sends nothing to its authors or to any analytics service. Two optional features connect to Google services. Both are off until you turn them on; the Recommended setup level turns on the first one:
 
-* **Host Google Fonts on this site** (Optimize settings). When your theme or plugins already load Google Fonts, your server downloads those stylesheets from fonts.googleapis.com and the font files from fonts.gstatic.com once, in the background, and then serves them itself. Only the font URLs your site already uses are requested; no visitor data is sent. Google's [terms](https://policies.google.com/terms) and [privacy policy](https://policies.google.com/privacy) apply.
+* **Host Google Fonts on this site** (Optimize settings). When your theme or plugins already load Google Fonts, your server downloads those stylesheets from fonts.googleapis.com and the font files from fonts.gstatic.com once, in the background, and then serves them itself. Google receives the font URLs your site already uses and your server's IP address; no visitor data is sent. Google's [terms](https://policies.google.com/terms) and [privacy policy](https://policies.google.com/privacy) apply.
 * **YouTube preview images** (Optimize settings). Instead of the full YouTube player, visitors' browsers load the video's thumbnail from i.ytimg.com, and the player from YouTube only when they click play. The visitor's browser sends the request (with its IP address) to Google, as the YouTube embed already on the page would. Google's [terms](https://policies.google.com/terms) and [privacy policy](https://policies.google.com/privacy) apply.
 
 The setup and status checks request pages of your own site (a loopback request) to verify that caching works. Nothing is sent elsewhere.

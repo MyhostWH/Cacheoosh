@@ -35,7 +35,7 @@ final class Updater {
 		$res = wp_remote_get($package . '.sig', ['timeout' => 15]);
 		$sig = 200 === (int) wp_remote_retrieve_response_code($res) ? base64_decode(trim((string) wp_remote_retrieve_body($res)), true) : false;
 		if (!is_string($sig) || SODIUM_CRYPTO_SIGN_BYTES !== strlen($sig)) {
-			return new \WP_Error('mycache_unsigned', __('The MyCache update has no valid signature, so it was not installed.', 'mycache'));
+			return new \WP_Error('mycache_unsigned', __('The Cacheoosh update has no valid signature, so it was not installed.', 'cacheoosh'));
 		}
 		if (!function_exists('download_url')) {
 			require_once ABSPATH . 'wp-admin/includes/file.php';
@@ -46,14 +46,14 @@ final class Updater {
 		}
 		if (!self::verify((string) file_get_contents($file), $sig)) {
 			wp_delete_file($file);
-			return new \WP_Error('mycache_bad_signature', __('The MyCache update file does not match its signature, so it was not installed.', 'mycache'));
+			return new \WP_Error('mycache_bad_signature', __('The Cacheoosh update file does not match its signature, so it was not installed.', 'cacheoosh'));
 		}
 		// The signature covers the zip, not the release number: an old signed zip republished under a
 		// higher number would downgrade sites. The version inside the zip must be the release's.
 		preg_match('~/download/v?(\d+\.\d+\.\d+)/mycache\.zip$~', $package, $m);
 		if (!$m || self::zipVersion($file) !== $m[1]) {
 			wp_delete_file($file);
-			return new \WP_Error('mycache_wrong_version', __('The MyCache update file is not the version it claims to be, so it was not installed.', 'mycache'));
+			return new \WP_Error('mycache_wrong_version', __('The Cacheoosh update file is not the version it claims to be, so it was not installed.', 'cacheoosh'));
 		}
 		return $file;
 	}

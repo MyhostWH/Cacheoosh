@@ -1,4 +1,4 @@
-# MyCache
+# Cacheoosh (formerly MyCache)
 
 Lightweight page cache for WordPress, made by [MyHost](https://github.com/MyhostWH).
 
@@ -16,7 +16,7 @@ Download `mycache.zip` from the [latest release](https://github.com/MyhostWH/MyC
 
 ## Updates
 
-New releases show up in WordPress → Updates like any other plugin. To install them automatically, click **Enable auto-updates** next to MyCache in Plugins.
+New releases show up in WordPress → Updates like any other plugin. To install them automatically, click **Enable auto-updates** next to Cacheoosh Page Cache in Plugins.
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 

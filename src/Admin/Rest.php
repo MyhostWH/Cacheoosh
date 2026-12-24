@@ -38,7 +38,7 @@ final class Rest {
 		$route('/db', 'POST', static function (\WP_REST_Request $r) {
 			$task = (string) $r->get_param('task');
 			if (!isset(\MyHost\MyCache\Optimize\DbCleanup::tasks()[$task])) {
-				return rest_ensure_response(['ok' => false, 'messages' => [__('Unknown cleanup task.', 'mycache')]]);
+				return rest_ensure_response(['ok' => false, 'messages' => [__('Unknown cleanup task.', 'cacheoosh')]]);
 			}
 			return rest_ensure_response(['ok' => true, 'remaining' => \MyHost\MyCache\Optimize\DbCleanup::clean($task)]);
 		});
@@ -52,7 +52,7 @@ final class Rest {
 			update_option(Settings::OPTION, array_replace(Settings::defaults(), ['enabled' => $enabled]), true);
 			delete_option('mycache_refresh_key'); // A new one is made on the next config write.
 			if (!$enabled) {
-				return rest_ensure_response(['ok' => true, 'messages' => [__('Settings reset to defaults.', 'mycache')]]);
+				return rest_ensure_response(['ok' => true, 'messages' => [__('Settings reset to defaults.', 'cacheoosh')]]);
 			}
 			$res = Installer::enable();
 			if ($res['ok'] || Installer::isOurDropin()) { // A failed write stopped serving and keeps the pages; the retry that succeeds purges them.
@@ -68,28 +68,28 @@ final class Rest {
 		});
 		$route('/gc', 'POST', static function () {
 			Preload::gc();
-			return rest_ensure_response(['ok' => true, 'messages' => [__('Cleanup finished.', 'mycache')]]);
+			return rest_ensure_response(['ok' => true, 'messages' => [__('Cleanup finished.', 'cacheoosh')]]);
 		});
 		$route('/preload-clear', 'POST', static function () {
 			Preload::clear();
-			return rest_ensure_response(['ok' => true, 'messages' => [__('Preload queue cleared.', 'mycache')]]);
+			return rest_ensure_response(['ok' => true, 'messages' => [__('Preload queue cleared.', 'cacheoosh')]]);
 		});
 		$route('/check', 'POST', static function (\WP_REST_Request $r) {
 			$url = esc_url_raw((string) $r->get_param('url'));
 			if (!Purger::isOwnUrl($url)) {
-				return rest_ensure_response(['ok' => false, 'messages' => [__('Enter a URL on this site.', 'mycache')]]);
+				return rest_ensure_response(['ok' => false, 'messages' => [__('Enter a URL on this site.', 'cacheoosh')]]);
 			}
 			$start = microtime(true);
 			// Raw bytes as a browser receives them: compressed, not decoded.
 			$res = wp_remote_get($url, ['timeout' => 20, 'redirection' => 0, 'limit_response_size' => MB_IN_BYTES, 'decompress' => false, 'headers' => ['Accept-Encoding' => 'br, gzip']]);
 			$ms = (int) round((microtime(true) - $start) * 1000);
 			$header = is_wp_error($res) ? '' : (string) wp_remote_retrieve_header($res, 'x-mycache-cache');
-			$state = is_wp_error($res) ? $res->get_error_message() : ($header ?: __('no MyCache header (debug header off, or not served by WordPress)', 'mycache'));
+			$state = is_wp_error($res) ? $res->get_error_message() : ($header ?: __('no X-MyCache-Cache header (debug header off, or not served by WordPress)', 'cacheoosh'));
 			$age = is_wp_error($res) ? '' : (string) wp_remote_retrieve_header($res, 'age');
 			return rest_ensure_response([
 				'ok' => true,
 				/* translators: 1: URL, 2: cache state such as HIT-FAST */
-				'messages' => [sprintf(__('%1$s → %2$s', 'mycache'), $url, $state)],
+				'messages' => [sprintf(__('%1$s → %2$s', 'cacheoosh'), $url, $state)],
 				'state' => $header,
 				'encoding' => is_wp_error($res) ? '' : (string) wp_remote_retrieve_header($res, 'content-encoding'),
 				// The body is cut at 1 MB; the header knows the real size when the server sends it.
@@ -101,7 +101,7 @@ final class Rest {
 		});
 		$route('/refresh', 'POST', static function () {
 			$full = Preload::gc(); // The hourly cleanup, now: it also measures the cache.
-			return rest_ensure_response(['ok' => true, 'messages' => [$full ? __('Counts updated.', 'mycache') : __('The cache is too large to count in one go. The counts shown are from the last full count; the next cleanup continues counting.', 'mycache')]]);
+			return rest_ensure_response(['ok' => true, 'messages' => [$full ? __('Counts updated.', 'cacheoosh') : __('The cache is too large to count in one go. The counts shown are from the last full count; the next cleanup continues counting.', 'cacheoosh')]]);
 		});
 		$route('/settings', 'POST', [self::class, 'saveSettings']);
 		// Deletes everything: never widened by the mycache_capability filter.
@@ -116,7 +116,7 @@ final class Rest {
 		$route('/wizard', 'POST', static function (\WP_REST_Request $r) {
 			$level = (string) $r->get_param('level');
 			if (!in_array($level, ['safe', 'rec', 'manual', 'close'], true)) {
-				return rest_ensure_response(['ok' => false, 'messages' => [__('Unknown setup choice. Nothing was changed.', 'mycache')]]);
+				return rest_ensure_response(['ok' => false, 'messages' => [__('Unknown setup choice. Nothing was changed.', 'cacheoosh')]]);
 			}
 			update_option('mycache_wizard_done', '1', false);
 			if (isset(Admin::LEVELS[$level])) {
@@ -130,11 +130,11 @@ final class Rest {
 		$route('/mode', 'POST', static function (\WP_REST_Request $r) {
 			$mode = (string) $r->get_param('mode');
 			if (!in_array($mode, ['turbo', 'fast', 'off'], true)) {
-				return new \WP_Error('mycache_mode', __('Unknown mode.', 'mycache'), ['status' => 400]);
+				return new \WP_Error('mycache_mode', __('Unknown mode.', 'cacheoosh'), ['status' => 400]);
 			}
 			if ('off' === $mode) {
 				Installer::disable();
-				return rest_ensure_response(['ok' => true, 'messages' => [__('Page cache disabled and all MyCache files removed.', 'mycache')]]);
+				return rest_ensure_response(['ok' => true, 'messages' => [__('Page cache disabled and all Cacheoosh files removed.', 'cacheoosh')]]);
 			}
 			Settings::update(['turbo' => 'turbo' === $mode]);
 			return rest_ensure_response(Installer::enable());
@@ -142,21 +142,21 @@ final class Rest {
 		$route('/enable', 'POST', static fn() => rest_ensure_response(Installer::enable()));
 		$route('/disable', 'POST', static function () {
 			Installer::disable();
-			return rest_ensure_response(['ok' => true, 'messages' => [__('Page cache disabled and all MyCache files removed.', 'mycache')]]);
+			return rest_ensure_response(['ok' => true, 'messages' => [__('Page cache disabled and all Cacheoosh files removed.', 'cacheoosh')]]);
 		});
 		$route('/purge', 'POST', static function (\WP_REST_Request $r) {
 			$url = esc_url_raw((string) $r->get_param('url'));
 			if ('' !== $url && !Purger::isOwnUrl($url)) {
-				return rest_ensure_response(['ok' => false, 'messages' => [__('Only addresses on this site can be purged.', 'mycache')]]);
+				return rest_ensure_response(['ok' => false, 'messages' => [__('Only addresses on this site can be purged.', 'cacheoosh')]]);
 			}
 			if ('' !== $url) {
 				$n = Purger::purgeUrl($url);
 				Preload::enqueue([$url], true);
 				/* translators: %d: number of files */
-				return rest_ensure_response(['ok' => true, 'messages' => [sprintf(_n('%d file purged.', '%d files purged.', $n, 'mycache'), $n)]]);
+				return rest_ensure_response(['ok' => true, 'messages' => [sprintf(_n('%d file purged.', '%d files purged.', $n, 'cacheoosh'), $n)]]);
 			}
 			Purger::all(); // At shutdown, then re-warms the key pages.
-			return rest_ensure_response(['ok' => true, 'messages' => [__('Entire cache purged. Key pages will be re-warmed.', 'mycache')]]);
+			return rest_ensure_response(['ok' => true, 'messages' => [__('Entire cache purged. Key pages will be re-warmed.', 'cacheoosh')]]);
 		});
 	}
 
@@ -172,7 +172,7 @@ final class Rest {
 			}
 			return rest_ensure_response($res);
 		}
-		return rest_ensure_response(['ok' => true, 'messages' => [__('Settings saved.', 'mycache')]]);
+		return rest_ensure_response(['ok' => true, 'messages' => [__('Settings saved.', 'cacheoosh')]]);
 	}
 
 	/**

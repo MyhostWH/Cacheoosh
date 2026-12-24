@@ -199,13 +199,13 @@ final class Multilingual {
 	public static function warnings(): array {
 		$out = [];
 		if ('unsafe' === self::woocsMode()) {
-			$out[] = __('WOOCS keeps each visitor\'s currency on the server, so MyCache does not store pages. In WOOCS → Options, set the currency storage to "cookie".', 'mycache');
+			$out[] = __('WOOCS keeps each visitor\'s currency on the server, so Cacheoosh does not store pages. In WOOCS → Options, set the currency storage to "cookie".', 'cacheoosh');
 		}
 		if ('wcml-currency-by-location' === self::bypass('')) {
-			$out[] = __('WooCommerce Multilingual picks the currency by visitor location, so MyCache does not store pages. Switch WCML to currency by language to use the cache.', 'mycache');
+			$out[] = __('WooCommerce Multilingual picks the currency by visitor location, so Cacheoosh does not store pages. Switch WCML to currency by language to use the cache.', 'cacheoosh');
 		}
 		if (self::curcyActive() && self::curcyAutoDetect()) {
-			$out[] = __('CURCY picks the currency by visitor location. Pages are cached only for visitors who already have a currency cookie.', 'mycache');
+			$out[] = __('CURCY picks the currency by visitor location. Pages are cached only for visitors who already have a currency cookie.', 'cacheoosh');
 		}
 		return $out;
 	}

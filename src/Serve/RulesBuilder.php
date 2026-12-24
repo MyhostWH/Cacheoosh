@@ -17,8 +17,8 @@ final class RulesBuilder {
 	public static function root(array $cfg): string {
 		// shortcut: variant-cookie visitors are served by the drop-in, not .htaccess; add per-value blocks if PHP hits matter.
 		$cookies = array_merge(
-			array_map(static fn($c) => preg_quote(self::clean($c), '~'), $cfg['bypass_cookies']),
-			array_map(static fn($c) => preg_quote(self::clean((string) $c), '~') . '=', array_keys($cfg['variant_cookies']))
+			array_map(static fn($c) => self::cookie((string) $c), $cfg['bypass_cookies']),
+			array_map(static fn($c) => self::cookie((string) $c) . '=', array_keys($cfg['variant_cookies']))
 		);
 		$cookieRe = implode('|', $cookies);
 		// User bypass paths are never stored (Runtime checks them), so the fast path can't find them anyway.
@@ -159,6 +159,11 @@ final class RulesBuilder {
 	/** A path that is safe in a rule line, letters of any language included: nothing Apache reads as syntax. */
 	private static function isPlain(string $path): bool {
 		return 1 === preg_match('~^[^\x00-\x20\x7f"\'\\\\%$?#<>]+$~uD', $path);
+	}
+
+	/** A cookie name as a rule pattern: any character not safe in a rule line matches any character, so a renamed login cookie still skips the fast path. */
+	private static function cookie(string $name): string {
+		return implode('.', array_map(static fn($p) => preg_quote($p, '~'), preg_split('~[^A-Za-z0-9_.\-]~', $name)));
 	}
 
 	/** Drop anything that could break out of a rule line. */

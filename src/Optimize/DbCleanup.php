@@ -15,15 +15,15 @@ final class DbCleanup {
 	/** @return array<string,string> task => label */
 	public static function tasks(): array {
 		$tasks = [
-			'revisions' => __('Post revisions', 'mycache'),
-			'auto_drafts' => __('Auto-drafts', 'mycache'),
-			'trashed_posts' => __('Trashed posts', 'mycache'),
-			'spam_comments' => __('Spam comments', 'mycache'),
-			'trashed_comments' => __('Trashed comments', 'mycache'),
-			'expired_transients' => __('Expired transients', 'mycache'),
+			'revisions' => __('Post revisions', 'cacheoosh'),
+			'auto_drafts' => __('Auto-drafts', 'cacheoosh'),
+			'trashed_posts' => __('Trashed posts', 'cacheoosh'),
+			'spam_comments' => __('Spam comments', 'cacheoosh'),
+			'trashed_comments' => __('Trashed comments', 'cacheoosh'),
+			'expired_transients' => __('Expired transients', 'cacheoosh'),
 		];
 		if (self::wooSessionsTable()) {
-			$tasks['woo_sessions'] = __('Expired WooCommerce sessions', 'mycache');
+			$tasks['woo_sessions'] = __('Expired WooCommerce sessions', 'cacheoosh');
 		}
 		return $tasks;
 	}

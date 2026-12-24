@@ -370,17 +370,20 @@ final class Purger {
 		self::$all = self::$delayRewarm = false;
 	}
 
-	/** True for a URL on one of the site's hosts (home or siteurl), any case, with no explicit port. */
+	/** True for a URL on one of the site's hosts (home or siteurl), any case, with no port or the site's own. */
 	public static function isOwnUrl(string $url): bool {
 		$host = strtolower((string) wp_parse_url($url, PHP_URL_HOST));
-		return '' !== $host && null === wp_parse_url($url, PHP_URL_PORT) && in_array($host, \MyHost\MyCache\Plugin::runtimeConfig()['hosts'], true);
+		$port = wp_parse_url($url, PHP_URL_PORT);
+		return '' !== $host && in_array(null === $port ? $host : $host . ':' . $port, \MyHost\MyCache\Plugin::runtimeConfig()['host_forms'], true);
 	}
 
 	public static function purgeUrl(string $url): int {
 		$host = strtolower((string) wp_parse_url($url, PHP_URL_HOST));
 		$home = \MyHost\MyCache\Plugin::homePath();
 		$path = (string) wp_parse_url($url, PHP_URL_PATH) ?: '/';
-		$path = rawurldecode($path) . '/' === $home ? $home : PathNormalizer::normalize($path, str_ends_with((string) get_option('permalink_structure'), '/'), $home);
+		$slash = str_ends_with((string) get_option('permalink_structure'), '/');
+		// Either form names the same folder: an address typed without its last slash still purges.
+		$path = rawurldecode($path) . '/' === $home ? $home : PathNormalizer::normalize($path, $slash, $home) ?? PathNormalizer::normalize($path, !$slash, $home);
 		if ('' === $host || null === $path) {
 			return 0;
 		}

@@ -14,6 +14,7 @@ final class Decision {
 		public readonly string $reason, // '' means cacheable.
 		public readonly string $dir = '',
 		public readonly string $file = '',
+		public readonly string $uri = '', // The checked, decoded path of the request, with a slash at the end.
 	) {}
 
 	public function path(): string {
@@ -187,7 +188,7 @@ final class Runtime {
 			}
 			if ($kept) {
 				ksort($kept);
-				$suffix .= '-q' . substr(sha1(http_build_query($kept)), 0, 12);
+				$suffix .= '-q' . sha1(http_build_query($kept));
 			}
 		}
 
@@ -206,7 +207,7 @@ final class Runtime {
 			$suffix .= '-' . $name . '-' . $value;
 		}
 
-		return new Decision('', $c['base'] . '/' . $host . $path, 'index' . $suffix . '.html');
+		return new Decision('', $c['base'] . '/' . $host . $path, 'index' . $suffix . '.html', $path);
 	}
 
 	/** Serve a fresh cached file and exit, or return false on miss. */
@@ -302,7 +303,7 @@ final class Runtime {
 	/** A visit whose render Store::reason() may save: no HEAD, tracking parameters, other forms of the host or shopper cookies. Only these hold a lock. */
 	private function maySave(array $server): bool {
 		if ('GET' !== ($server['REQUEST_METHOD'] ?? '') || str_contains((string) ($server['REQUEST_URI'] ?? ''), '?')
-			|| !in_array(strtolower((string) ($server['HTTP_HOST'] ?? '')), $this->cfg['hosts'], true)) {
+			|| !in_array(strtolower((string) ($server['HTTP_HOST'] ?? '')), (array) ($this->cfg['host_forms'] ?? $this->cfg['hosts']), true)) {
 			return false;
 		}
 		$skip = array_map(static fn($p) => strtr((string) $p, '. ', '__'), (array) ($this->cfg['store_skip_cookies'] ?? []));

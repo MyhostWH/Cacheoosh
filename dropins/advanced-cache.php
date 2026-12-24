@@ -19,9 +19,15 @@ if ('' === $mycache_decision->reason) {
 	if ($mycache_rt->serve($mycache_decision, $_SERVER)) {
 		exit;
 	}
+	$mycache_level = ob_get_level();
 	ob_start(static function (string $html, int $phase): string {
 		return class_exists(\MyHost\MyCache\Cache\Store::class) ? \MyHost\MyCache\Cache\Store::capture($html, $phase) : $html;
 	});
+	// The whole response is saved, so the buffer closes when the page is done, before WordPress closes its own.
+	add_action('shutdown', static function () use ($mycache_level): void {
+		while (ob_get_level() > $mycache_level && ((ob_get_status()['flags'] ?? 0) & PHP_OUTPUT_HANDLER_REMOVABLE) && ob_end_flush()); // A non-removable one stops it: ending it prints a notice.
+	}, 1);
+	unset($mycache_level);
 } elseif ($mycache_cfg['debug']) {
 	header('X-MyCache-Cache: LIVE-' . $mycache_decision->reason);
 }

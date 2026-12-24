@@ -26,7 +26,7 @@ final class Loopback {
 			curl_setopt($handle, CURLOPT_RESOLVE, [$host . ':' . $port . ':' . (str_contains($ip, ':') ? '[' . $ip . ']' : $ip)]); // phpcs:ignore WordPress.WP.AlternativeFunctions.curl_curl_setopt -- WordPress has no setting for the address.
 		};
 		// This server's own certificate may be one only the CDN trusts (Cloudflare Origin CA).
-		$args = array_replace($args, ['sslverify' => false, 'mycache_ip' => $ip]);
+		$args = array_replace($args, ['sslverify' => (bool) apply_filters('https_local_ssl_verify', false), 'mycache_ip' => $ip]); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress's own hook for requests to itself.
 		add_action('http_api_curl', $pin);
 		try {
 			return wp_remote_get($url, $args);

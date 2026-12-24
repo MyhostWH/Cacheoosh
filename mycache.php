@@ -1,13 +1,13 @@
 <?php
 /**
- * Plugin Name:       MyCache
- * Description:       Lightweight page cache for MyHost WordPress hosting. Off by default, fully reversible.
- * Version:           0.2.23
+ * Plugin Name:       Cacheoosh Page Cache
+ * Description:       Fast page cache that serves pages without loading WordPress. Off by default, fully reversible.
+ * Version:           0.2.24
  * Requires at least: 5.9
  * Requires PHP:      8.1
  * Author:            MyHost
  * License:           GPL-2.0-or-later
- * Text Domain:       mycache
+ * Text Domain:       cacheoosh
  * Domain Path:       /languages
  * Update URI:        https://github.com/MyhostWH/MyCache
  */
@@ -16,13 +16,13 @@ declare(strict_types=1);
 
 defined('ABSPATH') || exit;
 
-const MYCACHE_VERSION = '0.2.23';
+const MYCACHE_VERSION = '0.2.24';
 const MYCACHE_FILE = __FILE__;
 define('MYCACHE_DIR', plugin_dir_path(__FILE__));
 
 spl_autoload_register(static function (string $class): void {
 	if (str_starts_with($class, 'MyHost\\MyCache\\')) {
-		$file = MYCACHE_DIR . 'src/' . str_replace('\\', '/', substr($class, 15)) . '.php';
+		$file = MYCACHE_DIR . 'src/' . str_replace('\\', '/', substr($class, strlen('MyHost\\MyCache\\'))) . '.php';
 		if (is_file($file)) {
 			require $file;
 		}

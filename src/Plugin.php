@@ -11,13 +11,13 @@ use MyHost\MyCache\Serve\Installer;
 final class Plugin {
 
 	public static function boot(): void {
-		add_action('init', static fn() => load_plugin_textdomain('mycache', false, dirname(plugin_basename(MYCACHE_FILE)) . '/languages')); // phpcs:ignore PluginCheck.CodeAnalysis.DiscouragedFunctions.load_plugin_textdomainFound -- translations ship inside the plugin.
+		add_action('init', static fn() => load_plugin_textdomain('cacheoosh', false, dirname(plugin_basename(MYCACHE_FILE)) . '/languages')); // phpcs:ignore PluginCheck.CodeAnalysis.DiscouragedFunctions.load_plugin_textdomainFound -- translations ship inside the plugin.
 		if (class_exists(Updater::class)) { // The WordPress.org build has no updater (tools/build-org.php).
 			Updater::register(); // Before the multisite stop: an unsupported site can still get the fix.
 		}
 		if (is_multisite()) {
 			// Not supported: the drop-in, wp-config.php, .htaccess and cache folder are shared by every site.
-			add_action('admin_notices', static fn() => current_user_can('activate_plugins') && printf('<div class="notice notice-error"><p>%s</p></div>', esc_html__('MyCache supports single sites only, not multisite networks. Deactivate it.', 'mycache')));
+			add_action('admin_notices', static fn() => current_user_can('activate_plugins') && printf('<div class="notice notice-error"><p>%s</p></div>', esc_html__('Cacheoosh supports single sites only, not multisite networks. Deactivate it.', 'cacheoosh')));
 			return;
 		}
 		add_action(Preload::HOOK, [Preload::class, 'run']);
@@ -58,7 +58,7 @@ final class Plugin {
 
 	public static function activate(): void {
 		if (is_multisite()) {
-			wp_die(esc_html__('MyCache supports single sites only, not multisite networks.', 'mycache'));
+			wp_die(esc_html__('Cacheoosh supports single sites only, not multisite networks.', 'cacheoosh'));
 		}
 		// Nothing changes on disk until the user enables the cache.
 	}
@@ -133,7 +133,7 @@ final class Plugin {
 	private static function configHash(): string {
 		$cfg = self::runtimeConfig();
 		unset($cfg['purge_at']); // Changes as times pass; purgeIfDue() keeps it current without a full re-enable and purge.
-		return md5(serialize($cfg));
+		return md5(serialize($cfg) . md5_file(MYCACHE_DIR . 'dropins/advanced-cache.php')); // An update that changes the drop-in syncs it too.
 	}
 
 	/**
@@ -183,6 +183,7 @@ final class Plugin {
 			strtolower((string) wp_parse_url((string) get_option('home'), PHP_URL_HOST)),
 			strtolower((string) wp_parse_url((string) get_option('siteurl'), PHP_URL_HOST)),
 		])));
+		$port = wp_parse_url((string) get_option('home'), PHP_URL_PORT);
 		$defaults = Runtime::defaults();
 		// Shoppers keep cached pages (the mini-cart updates through cart fragments); their renders are never saved.
 		$cart = $s['woo_cart_cache'] ? \MyHost\MyCache\Integrations\WooCommerce::CART_COOKIES : [];
@@ -195,6 +196,7 @@ final class Plugin {
 			'plugin_dir' => MYCACHE_DIR,
 			'plugin_file' => wp_normalize_path(WP_PLUGIN_DIR . '/' . plugin_basename(MYCACHE_FILE)), // Same root as 'base' (WP_CONTENT_DIR); __FILE__ may be a resolved symlink the web server never sees.
 			'hosts' => $hosts,
+			'host_forms' => $port ? [...$hosts, ...array_map(static fn($h) => $h . ':' . $port, $hosts)] : $hosts, // Exact Host headers a page may be saved for.
 			'base' => wp_normalize_path(FileStore::pages()), // Web and CLI may differ in slashes on Windows; the hash must not.
 			'base_url' => (string) wp_parse_url(content_url('/cache/mycache/pages'), PHP_URL_PATH),
 			'trailing_slash' => str_ends_with((string) get_option('permalink_structure'), '/'),
@@ -207,7 +209,7 @@ final class Plugin {
 			'browser_cache' => (bool) $s['browser_cache'],
 			'debug' => (bool) $s['debug'],
 			'refresh_key' => Preload::refreshKey(),
-			'bypass_cookies' => array_values(array_unique((array) apply_filters('mycache_bypass_cookies', array_merge($defaults['bypass_cookies'], $s['bypass_cookies'], defined('LOGGED_IN_COOKIE') ? [LOGGED_IN_COOKIE] : [])))),
+			'bypass_cookies' => array_values(array_unique((array) apply_filters('mycache_bypass_cookies', array_merge($defaults['bypass_cookies'], $s['bypass_cookies'], self::renamedLogin(defined('LOGGED_IN_COOKIE') ? (string) LOGGED_IN_COOKIE : ''))))),
 			'bypass_paths' => $s['bypass_paths'],
 			'include_query' => array_values(array_unique((array) apply_filters('mycache_include_query', array_merge(
 				$s['include_query'],
@@ -222,6 +224,15 @@ final class Plugin {
 			'purge_at' => self::purgeTimes(),
 			'rules_version' => 5, // Bump when RulesBuilder output changes: the config hash then rewrites rules on existing sites.
 		]);
+	}
+
+	/**
+	 * The name (never the value) of the login cookie, only on sites that renamed it: the usual name is covered by its
+	 * prefix in Runtime::defaults(). Without it, signed-in users there would get the visitors' pages.
+	 * @return list<string>
+	 */
+	public static function renamedLogin(string $name): array {
+		return '' === $name || str_starts_with($name, 'wordpress_logged_in_') ? [] : [$name];
 	}
 
 	/**

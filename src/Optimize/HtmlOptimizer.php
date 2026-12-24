@@ -17,7 +17,6 @@ final class HtmlOptimizer {
 		'tranzila', 'cardcom', 'meshulam', 'icredit', 'payplus', 'pelecard',
 		'recaptcha', 'turnstile', 'hcaptcha',
 		'cookiebot', 'complianz', 'cookieyes', 'cookie-law-info', 'borlabs', 'usercentrics', 'termly', 'onetrust',
-		'mycache',
 	];
 
 	private const JS_TYPES = ['', 'text/javascript', 'application/javascript', 'module'];
@@ -196,7 +195,7 @@ final class HtmlOptimizer {
 		// Same host as the site used: a nocookie embed stays nocookie.
 		$embed = 'https://www.' . $m[1] . '.com/embed/' . $m[2] . '?' . http_build_query($query);
 		// Strip, don't encode: set_attribute() on WP < 6.9 does not double-encode, so &quot; would decode back into the srcdoc.
-		$title = str_replace(['"', "'", '<', '>', '&'], '', (string) ($p->get_attribute('title') ?: __('YouTube video', 'mycache')));
+		$title = str_replace(['"', "'", '<', '>', '&'], '', (string) ($p->get_attribute('title') ?: __('YouTube video', 'cacheoosh')));
 		$doc = '<style>*{padding:0;margin:0;overflow:hidden}html,body{height:100%}img,span{position:absolute;width:100%;top:0;bottom:0;margin:auto}img{height:100%;object-fit:cover}span{height:1.5em;text-align:center;font:48px/1.5 sans-serif;color:#fff;text-shadow:0 0 .5em #000}</style>'
 			. '<a href="' . htmlspecialchars($embed, ENT_QUOTES) . '"><img src="https://i.ytimg.com/vi/' . $m[2] . '/hqdefault.jpg" alt="' . $title . '" loading="lazy"><span>&#9654;</span></a>';
 		$p->set_attribute('srcdoc', $doc);
