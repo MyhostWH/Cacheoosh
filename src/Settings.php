@@ -1,12 +1,12 @@
 <?php
 declare(strict_types=1);
 
-namespace MyHost\MyCache;
+namespace MyHost\Cacheoosh;
 
 /** The plugin's single autoloaded option, typed and validated. */
 final class Settings {
 
-	public const OPTION = 'mycache_settings';
+	public const OPTION = 'cacheoosh_settings';
 	private const PATH = '~^/[^\s<>"\'\\\\]{1,200}$~u'; // Unicode (Hebrew) allowed.
 	private const KEYWORD = '~^[^\s<>"\']{2,100}$~';
 
@@ -26,7 +26,7 @@ final class Settings {
 			'bypass_cookies' => [],
 			'bypass_paths' => [],
 			'include_query' => [],
-			'strip_query' => \MyHost\MyCache\Cache\Runtime::defaults()['strip_query'],
+			'strip_query' => \MyHost\Cacheoosh\Cache\Runtime::defaults()['strip_query'],
 			'max_files' => 20000,
 			'max_mb' => 500,
 			// Optimize (all off by default).
@@ -86,7 +86,7 @@ final class Settings {
 
 	/** Decoded, canonical path; keeps whether the user typed a trailing slash (prefix match). */
 	public static function path(string $p): string {
-		$n = \MyHost\MyCache\Cache\PathNormalizer::normalize(rtrim($p, '/') . '/', true);
+		$n = \MyHost\Cacheoosh\Cache\PathNormalizer::normalize(rtrim($p, '/') . '/', true);
 		if (null === $n) {
 			return $p;
 		}

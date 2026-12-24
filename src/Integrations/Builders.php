@@ -1,9 +1,9 @@
 <?php
 declare(strict_types=1);
 
-namespace MyHost\MyCache\Integrations;
+namespace MyHost\Cacheoosh\Integrations;
 
-use MyHost\MyCache\Cache\Purger;
+use MyHost\Cacheoosh\Cache\Purger;
 
 /**
  * Page builders and big themes.
@@ -53,7 +53,7 @@ final class Builders {
 		foreach (['added_post_meta', 'updated_post_meta', 'deleted_post_meta'] as $hook) {
 			add_action($hook, static fn($metaId, $postId, $key) => 'spectra-popup-enabled' === $key && Purger::all(), 10, 3);
 		}
-		add_filter('mycache_store_bypass', [self::class, 'bypass']);
+		add_filter('cacheoosh_store_bypass', [self::class, 'bypass']);
 	}
 
 	/**

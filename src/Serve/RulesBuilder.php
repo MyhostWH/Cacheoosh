@@ -7,9 +7,9 @@
  */
 declare(strict_types=1);
 
-namespace MyHost\MyCache\Serve;
+namespace MyHost\Cacheoosh\Serve;
 
-use MyHost\MyCache\Cache\Runtime;
+use MyHost\Cacheoosh\Cache\Runtime;
 
 final class RulesBuilder {
 
@@ -17,8 +17,8 @@ final class RulesBuilder {
 	public static function root(array $cfg): string {
 		// shortcut: variant-cookie visitors are served by the drop-in, not .htaccess; add per-value blocks if PHP hits matter.
 		$cookies = array_merge(
-			array_map(static fn($c) => preg_quote(self::clean($c), '~'), $cfg['bypass_cookies']),
-			array_map(static fn($c) => preg_quote(self::clean((string) $c), '~') . '=', array_keys($cfg['variant_cookies']))
+			array_map(static fn($c) => self::cookie((string) $c), $cfg['bypass_cookies']),
+			array_map(static fn($c) => self::cookie((string) $c) . '=', array_keys($cfg['variant_cookies']))
 		);
 		$cookieRe = implode('|', $cookies);
 		// User bypass paths are never stored (Runtime checks them), so the fast path can't find them anyway.
@@ -49,7 +49,7 @@ final class RulesBuilder {
 					$file = '%{REQUEST_URI}' . $slash . 'index' . $deviceSuffix . '.html' . $ext;
 					$out[] = 'RewriteCond %{REQUEST_METHOD} ^(GET|HEAD)$';
 					$out[] = 'RewriteCond %{QUERY_STRING} ^$';
-					$out[] = 'RewriteCond %{HTTP:X-MyCache-Refresh} ^$'; // Preload refresh: PHP checks the key and re-renders.
+					$out[] = 'RewriteCond %{HTTP:X-Cacheoosh-Refresh} ^$'; // Preload refresh: PHP checks the key and re-renders.
 					$out[] = 'RewriteCond %{HTTP_HOST} ^' . preg_quote($host, '~') . '\.?(:\d+)?$ [NC]'; // Port and trailing dot allowed, like Runtime::decide.
 					$out[] = $cfg['https_only'] ? 'RewriteCond %{HTTPS} on' : 'RewriteCond %{HTTPS} !on';
 					$out[] = 'RewriteCond %{HTTP_COOKIE} !(' . $cookieRe . ') [NC]';
@@ -112,7 +112,7 @@ final class RulesBuilder {
 		return implode("\n", $out);
 	}
 
-	/** Rules for wp-content/cache/mycache/.htaccess. Rewrite-based deny also works on OpenLiteSpeed. */
+	/** Rules for wp-content/cache/cacheoosh/.htaccess. Rewrite-based deny also works on OpenLiteSpeed. */
 	public static function cacheDir(array $encodings, bool $mobile = false): string {
 		$out = [
 			'Options -Indexes',
@@ -140,7 +140,7 @@ final class RulesBuilder {
 		$out[] = 'ForceType "text/html; charset=UTF-8"'; // Same Content-Type as Runtime (HIT-FAST); AddCharset loses to ForceType.
 		$out[] = '<IfModule mod_headers.c>';
 		$out[] = 'Header set Cache-Control "no-cache"';
-		$out[] = 'Header set X-MyCache-Cache "HIT-TURBO"';
+		$out[] = 'Header set X-Cacheoosh-Cache "HIT-TURBO"';
 		$out[] = 'Header set X-LiteSpeed-Cache-Control "no-cache"';
 		$out[] = 'Header append Vary "Accept-Encoding"';
 		if ($mobile) {
@@ -159,6 +159,11 @@ final class RulesBuilder {
 	/** A path that is safe in a rule line, letters of any language included: nothing Apache reads as syntax. */
 	private static function isPlain(string $path): bool {
 		return 1 === preg_match('~^[^\x00-\x20\x7f"\'\\\\%$?#<>]+$~uD', $path);
+	}
+
+	/** A cookie name as a rule pattern: any character not safe in a rule line matches any character, so a renamed login cookie still skips the fast path. */
+	private static function cookie(string $name): string {
+		return implode('.', array_map(static fn($p) => preg_quote($p, '~'), preg_split('~[^A-Za-z0-9_.\-]~', $name)));
 	}
 
 	/** Drop anything that could break out of a rule line. */

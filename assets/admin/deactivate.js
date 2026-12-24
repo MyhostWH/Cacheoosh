@@ -1,6 +1,6 @@
-/* MyCache deactivate dialog (plugins screen only): keep settings, or remove everything first. */
+/* Cacheoosh deactivate dialog (plugins screen only): keep settings, or remove everything first. */
 (() => {
-	const c = window.myCacheBye;
+	const c = window.cacheooshBye;
 	const link = c && document.querySelector('tr[data-plugin="' + c.plugin + '"] .deactivate a');
 	if (!link) return;
 	const css = '.mcb{position:fixed;inset:0;z-index:100000;display:grid;place-items:center;padding:20px;background:#12121266;backdrop-filter:blur(6px)}'

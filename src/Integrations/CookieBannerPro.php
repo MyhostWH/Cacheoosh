@@ -1,11 +1,11 @@
 <?php
 declare(strict_types=1);
 
-namespace MyHost\MyCache\Integrations;
+namespace MyHost\Cacheoosh\Integrations;
 
 /**
  * Cookie Banner Pro's Deep Blocking sets DONOTCACHEPAGE so no cache keeps a copy made before
- * its blocking ran. MyCache saves from an outer output buffer, after the plugin's own buffer has
+ * its blocking ran. Cacheoosh saves from an outer output buffer, after the plugin's own buffer has
  * blocked the trackers, so that copy is safe and the flag is ignored when only this plugin set it.
  * The banner applies a returning visitor's choice in the browser; pages rendered for a visitor
  * with a consent cookie are never saved (Plugin: store_skip_cookies).

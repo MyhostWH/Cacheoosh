@@ -1,25 +1,24 @@
 <?php
 declare(strict_types=1);
 
-namespace MyHost\MyCache;
+namespace MyHost\Cacheoosh;
 
-use MyHost\MyCache\Cache\FileStore;
-use MyHost\MyCache\Cache\Purger;
-use MyHost\MyCache\Cache\Runtime;
-use MyHost\MyCache\Serve\Installer;
+use MyHost\Cacheoosh\Cache\FileStore;
+use MyHost\Cacheoosh\Cache\Purger;
+use MyHost\Cacheoosh\Cache\Runtime;
+use MyHost\Cacheoosh\Serve\Installer;
 
 final class Plugin {
 
 	public static function boot(): void {
-		add_action('init', static fn() => load_plugin_textdomain('mycache', false, dirname(plugin_basename(MYCACHE_FILE)) . '/languages')); // phpcs:ignore PluginCheck.CodeAnalysis.DiscouragedFunctions.load_plugin_textdomainFound -- translations ship inside the plugin.
 		if (is_multisite()) {
 			// Not supported: the drop-in, wp-config.php, .htaccess and cache folder are shared by every site.
-			add_action('admin_notices', static fn() => current_user_can('activate_plugins') && printf('<div class="notice notice-error"><p>%s</p></div>', esc_html__('MyCache supports single sites only, not multisite networks. Deactivate it.', 'mycache')));
+			add_action('admin_notices', static fn() => current_user_can('activate_plugins') && printf('<div class="notice notice-error"><p>%s</p></div>', esc_html__('Cacheoosh supports single sites only, not multisite networks. Deactivate it.', 'cacheoosh')));
 			return;
 		}
 		add_action(Preload::HOOK, [Preload::class, 'run']);
 		add_action('wp_loaded', [self::class, 'purgeIfDue']);
-		add_action('mycache_gc', [Preload::class, 'gc']);
+		add_action('cacheoosh_gc', [Preload::class, 'gc']);
 		add_action(Serve\Installer::RECHECK_HOOK, [Serve\Installer::class, 'recheck'], 10, 2);
 
 		Optimize\Optimizer::register();
@@ -38,7 +37,7 @@ final class Plugin {
 			// Other plugins add variant and bypass cookies: the next admin page load or web cron run after a
 			// plugin is (de)activated or reconfigured rewrites the config and rules (one hash compare otherwise).
 			add_action('wp_loaded', [self::class, 'syncConfig'], 99);
-			add_filter('site_status_page_cache_supported_cache_headers', static fn(array $h) => $h + ['x-mycache-cache' => static fn($v) => 0 === stripos((string) $v, 'hit')]);
+			add_filter('site_status_page_cache_supported_cache_headers', static fn(array $h) => $h + ['x-cacheoosh-cache' => static fn($v) => 0 === stripos((string) $v, 'hit')]);
 		}
 
 		if (defined('WP_CLI') && WP_CLI) {
@@ -50,12 +49,12 @@ final class Plugin {
 		}
 		add_action('rest_api_init', [Admin\Rest::class, 'routes']);
 		add_action('admin_bar_menu', [Admin\Admin::class, 'adminBar'], 100);
-		add_action('admin_post_mycache_purge', [Admin\Admin::class, 'purgeFromBar']);
+		add_action('admin_post_cacheoosh_purge', [Admin\Admin::class, 'purgeFromBar']);
 	}
 
 	public static function activate(): void {
 		if (is_multisite()) {
-			wp_die(esc_html__('MyCache supports single sites only, not multisite networks.', 'mycache'));
+			wp_die(esc_html__('Cacheoosh supports single sites only, not multisite networks.', 'cacheoosh'));
 		}
 		// Nothing changes on disk until the user enables the cache.
 	}
@@ -67,7 +66,7 @@ final class Plugin {
 		Installer::disable();
 	}
 
-	/** Removes every file, queue and option MyCache made. Used by uninstall and the deactivate dialog. */
+	/** Removes every file, queue and option Cacheoosh made. Used by uninstall and the deactivate dialog. */
 	public static function forget(): void {
 		Installer::disable(true); // Also clears the queue, serve path, scheduled events and settings.
 		Cache\Index::drop();
@@ -76,7 +75,7 @@ final class Plugin {
 
 	/** The options Installer::disable(true) leaves behind. */
 	public static function forgetOptions(): void {
-		foreach (['mycache_no_gz', 'mycache_disk_report', 'mycache_config_hash', 'mycache_refresh_key', 'mycache_gc_cursor', 'mycache_gc_ran', 'mycache_wizard_done', 'mycache_last_purge', 'mycache_turbo_run', 'mycache_turbo_gave_up'] as $option) {
+		foreach (['cacheoosh_no_gz', 'cacheoosh_disk_report', 'cacheoosh_config_hash', 'cacheoosh_refresh_key', 'cacheoosh_gc_cursor', 'cacheoosh_gc_ran', 'cacheoosh_wizard_done', 'cacheoosh_last_purge', 'cacheoosh_turbo_run', 'cacheoosh_turbo_gave_up'] as $option) {
 			delete_option($option);
 		}
 	}
@@ -112,7 +111,7 @@ final class Plugin {
 			return;
 		}
 		// The drop-in decided this request with the old config: never store its output.
-		add_filter('mycache_store_bypass', static fn($r) => '' !== $r ? $r : 'config-sync');
+		add_filter('cacheoosh_store_bypass', static fn($r) => '' !== $r ? $r : 'config-sync');
 		$res = Installer::enable(); // Rewrites config.php and the root rules.
 		if ($res['ok'] || Installer::isOurDropin()) { // A failed write stopped serving and keeps the pages; the retry that succeeds purges them.
 			Purger::all();
@@ -120,25 +119,25 @@ final class Plugin {
 	}
 
 	public static function configStale(): bool {
-		return get_option('mycache_config_hash') !== self::configHash();
+		return get_option('cacheoosh_config_hash') !== self::configHash();
 	}
 
 	public static function rememberConfig(): void {
-		update_option('mycache_config_hash', self::configHash(), true);
+		update_option('cacheoosh_config_hash', self::configHash(), true);
 	}
 
 	private static function configHash(): string {
 		$cfg = self::runtimeConfig();
 		unset($cfg['purge_at']); // Changes as times pass; purgeIfDue() keeps it current without a full re-enable and purge.
-		return md5(serialize($cfg));
+		return md5(serialize($cfg) . md5_file(CACHEOOSH_DIR . 'dropins/advanced-cache.php')); // An update that changes the drop-in syncs it too.
 	}
 
 	/**
-	 * Public API: the mycache_purge_at filter returns Unix times when the whole cache must be purged
+	 * Public API: the cacheoosh_purge_at filter returns Unix times when the whole cache must be purged
 	 * (e.g. a site that closes on a schedule). @return list<int>
 	 */
 	public static function purgeTimes(): array {
-		return Runtime::purgeTimes((array) apply_filters('mycache_purge_at', []), time());
+		return Runtime::purgeTimes((array) apply_filters('cacheoosh_purge_at', []), time());
 	}
 
 	/**
@@ -155,8 +154,8 @@ final class Plugin {
 		// A passed time the drop-in still holds counts even when the filter has moved on to the next one.
 		$due = (new Runtime(['purge_at' => array_merge($stored, $times), 'base' => FileStore::pages()]))->purgeDue(time());
 		// Once per time per minute: if the .purged marker cannot be written, every request would purge again.
-		if ($due && (int) get_transient('mycache_purge_due') !== $due) {
-			set_transient('mycache_purge_due', $due, MINUTE_IN_SECONDS);
+		if ($due && (int) get_transient('cacheoosh_purge_due') !== $due) {
+			set_transient('cacheoosh_purge_due', $due, MINUTE_IN_SECONDS);
 			Purger::purgeAllNow(); // Before the config loses that time: a crash in between must not serve stale pages again.
 		}
 		// Admins and cron only (cron also runs after visitor misses): a visitor request where the filter is missing
@@ -180,38 +179,40 @@ final class Plugin {
 			strtolower((string) wp_parse_url((string) get_option('home'), PHP_URL_HOST)),
 			strtolower((string) wp_parse_url((string) get_option('siteurl'), PHP_URL_HOST)),
 		])));
+		$port = wp_parse_url((string) get_option('home'), PHP_URL_PORT);
 		$defaults = Runtime::defaults();
 		// Shoppers keep cached pages (the mini-cart updates through cart fragments); their renders are never saved.
-		$cart = $s['woo_cart_cache'] ? \MyHost\MyCache\Integrations\WooCommerce::CART_COOKIES : [];
+		$cart = $s['woo_cart_cache'] ? \MyHost\Cacheoosh\Integrations\WooCommerce::CART_COOKIES : [];
 		$defaults['bypass_cookies'] = array_values(array_diff($defaults['bypass_cookies'], $cart));
-		$encodings = get_option('mycache_no_gz') ? [] : ['gz'];
-		if (function_exists('brotli_compress') && !get_option('mycache_no_gz')) {
+		$encodings = get_option('cacheoosh_no_gz') ? [] : ['gz'];
+		if (function_exists('brotli_compress') && !get_option('cacheoosh_no_gz')) {
 			$encodings[] = 'br';
 		}
 		return array_replace($defaults, [
-			'plugin_dir' => MYCACHE_DIR,
-			'plugin_file' => wp_normalize_path(WP_PLUGIN_DIR . '/' . plugin_basename(MYCACHE_FILE)), // Same root as 'base' (WP_CONTENT_DIR); __FILE__ may be a resolved symlink the web server never sees.
+			'plugin_dir' => CACHEOOSH_DIR,
+			'plugin_file' => wp_normalize_path(WP_PLUGIN_DIR . '/' . plugin_basename(CACHEOOSH_FILE)), // Same root as 'base' (WP_CONTENT_DIR); __FILE__ may be a resolved symlink the web server never sees.
 			'hosts' => $hosts,
+			'host_forms' => $port ? [...$hosts, ...array_map(static fn($h) => $h . ':' . $port, $hosts)] : $hosts, // Exact Host headers a page may be saved for.
 			'base' => wp_normalize_path(FileStore::pages()), // Web and CLI may differ in slashes on Windows; the hash must not.
-			'base_url' => (string) wp_parse_url(content_url('/cache/mycache/pages'), PHP_URL_PATH),
+			'base_url' => (string) wp_parse_url(content_url('/cache/cacheoosh/pages'), PHP_URL_PATH),
 			'trailing_slash' => str_ends_with((string) get_option('permalink_structure'), '/'),
 			'home_path' => self::homePath(),
 			'https_only' => str_starts_with((string) get_option('home'), 'https://'), // The scheme cached (only one). Options, not home_url(): its scheme follows the request.
-			'trust_proxy' => defined('MYCACHE_TRUST_PROXY') && MYCACHE_TRUST_PROXY,
+			'trust_proxy' => defined('CACHEOOSH_TRUST_PROXY') && CACHEOOSH_TRUST_PROXY,
 			'ttl' => (int) $s['ttl_days'] > 0 ? (int) $s['ttl_days'] * DAY_IN_SECONDS : 10 * YEAR_IN_SECONDS, // 0 = until purged.
 			'ttl_short' => (int) $s['ttl_hours'] * HOUR_IN_SECONDS,
 			'mobile' => (bool) $s['mobile'],
 			'browser_cache' => (bool) $s['browser_cache'],
 			'debug' => (bool) $s['debug'],
 			'refresh_key' => Preload::refreshKey(),
-			'bypass_cookies' => array_values(array_unique((array) apply_filters('mycache_bypass_cookies', array_merge($defaults['bypass_cookies'], $s['bypass_cookies'], defined('LOGGED_IN_COOKIE') ? [LOGGED_IN_COOKIE] : [])))),
+			'bypass_cookies' => array_values(array_unique((array) apply_filters('cacheoosh_bypass_cookies', array_merge($defaults['bypass_cookies'], $s['bypass_cookies'], self::renamedLogin(defined('LOGGED_IN_COOKIE') ? (string) LOGGED_IN_COOKIE : ''))))),
 			'bypass_paths' => $s['bypass_paths'],
-			'include_query' => array_values(array_unique((array) apply_filters('mycache_include_query', array_merge(
+			'include_query' => array_values(array_unique((array) apply_filters('cacheoosh_include_query', array_merge(
 				$s['include_query'],
 				$s['woo_sorting'] || $s['woo_filters'] ? ['orderby'] : [],
-				$s['woo_filters'] ? \MyHost\MyCache\Integrations\WooCommerce::FILTER_PARAMS : []
+				$s['woo_filters'] ? \MyHost\Cacheoosh\Integrations\WooCommerce::FILTER_PARAMS : []
 			)))),
-			'variant_cookies' => (array) apply_filters('mycache_variant_cookies', []),
+			'variant_cookies' => (array) apply_filters('cacheoosh_variant_cookies', []),
 			'store_skip_cookies' => [...$cart, Integrations\CookieBannerPro::COOKIE],
 			'strip_query' => $s['strip_query'],
 			'encodings' => $encodings,
@@ -219,6 +220,15 @@ final class Plugin {
 			'purge_at' => self::purgeTimes(),
 			'rules_version' => 5, // Bump when RulesBuilder output changes: the config hash then rewrites rules on existing sites.
 		]);
+	}
+
+	/**
+	 * The name (never the value) of the login cookie, only on sites that renamed it: the usual name is covered by its
+	 * prefix in Runtime::defaults(). Without it, signed-in users there would get the visitors' pages.
+	 * @return list<string>
+	 */
+	public static function renamedLogin(string $name): array {
+		return '' === $name || str_starts_with($name, 'wordpress_logged_in_') ? [] : [$name];
 	}
 
 	/**
@@ -232,6 +242,6 @@ final class Plugin {
 		if (is_array($pll) && (int) ($pll['force_lang'] ?? 0) > 0) {
 			$list[] = 'pll_language';
 		}
-		return (array) apply_filters('mycache_harmless_cookies', $list);
+		return (array) apply_filters('cacheoosh_harmless_cookies', $list);
 	}
 }

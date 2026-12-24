@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace MyHost\MyCache\Optimize;
+namespace MyHost\Cacheoosh\Optimize;
 
 /** Removes optional WordPress features. Each toggle only adds or removes core hooks, so turning it off restores core behaviour. */
 final class Bloat {

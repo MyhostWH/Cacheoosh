@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace MyHost\MyCache\Serve;
+namespace MyHost\Cacheoosh\Serve;
 
 /**
  * Loopback probe that proves which serve path actually works on this server.
@@ -29,7 +29,7 @@ final class SelfTest {
 	 */
 	public static function run(int $wait = 1): string {
 		$url = self::url();
-		$args = ['timeout' => 15, 'redirection' => 0, 'headers' => ['Cache-Control' => 'no-cache'], 'user-agent' => 'MyCache-SelfTest'];
+		$args = ['timeout' => 15, 'redirection' => 0, 'headers' => ['Cache-Control' => 'no-cache'], 'user-agent' => 'Cacheoosh-SelfTest'];
 
 		$direct = Loopback::directAddress($url);
 		$first = null === $direct ? null : Loopback::get($url, $args, $direct);
@@ -44,10 +44,10 @@ final class SelfTest {
 		// Second request should be a hit if the first one stored the page. Uncompressed: LiteSpeed drops custom headers on .gz copies.
 		for ($try = 1; ; $try++) {
 			$plain = Loopback::get($url, array_replace($args, ['decompress' => false, 'headers' => ['Cache-Control' => 'no-cache', 'Accept-Encoding' => 'identity']]), $direct);
-			self::$got = is_wp_error($plain) ? $plain->get_error_message() : (string) wp_remote_retrieve_header($plain, 'x-mycache-cache');
-			self::$phpHeaders = !is_wp_error($plain) && array_filter(\MyHost\MyCache\Cache\Runtime::SECURITY_HEADERS, static fn($h) => '' !== wp_remote_retrieve_header($plain, $h)); // Every header Store saves for the drop-in; a repeated one is an array.
+			self::$got = is_wp_error($plain) ? $plain->get_error_message() : (string) wp_remote_retrieve_header($plain, 'x-cacheoosh-cache');
+			self::$phpHeaders = !is_wp_error($plain) && array_filter(\MyHost\Cacheoosh\Cache\Runtime::SECURITY_HEADERS, static fn($h) => '' !== wp_remote_retrieve_header($plain, $h)); // Every header Store saves for the drop-in; a repeated one is an array.
 			// A saved copy with neither our TURBO header nor the one the drop-in always sends.
-			self::$noHeaders = '' === self::$got && str_contains((string) wp_remote_retrieve_body($plain), \MyHost\MyCache\Cache\Store::STAMP) && '' === wp_remote_retrieve_header($plain, 'x-litespeed-cache-control');
+			self::$noHeaders = '' === self::$got && str_contains((string) wp_remote_retrieve_body($plain), \MyHost\Cacheoosh\Cache\Store::STAMP) && '' === wp_remote_retrieve_header($plain, 'x-litespeed-cache-control');
 			if ('HIT-TURBO' === self::$got) {
 				break;
 			}
@@ -58,7 +58,7 @@ final class SelfTest {
 		}
 		if (null !== $direct) {
 			// Visitors come through the CDN, which may use another scheme: its answer counts, unless it hides the header or blocks the test.
-			$public = (string) wp_remote_retrieve_header(wp_remote_get($url, array_replace($args, ['decompress' => false, 'headers' => ['Cache-Control' => 'no-cache', 'Accept-Encoding' => 'identity']])), 'x-mycache-cache');
+			$public = (string) wp_remote_retrieve_header(wp_remote_get($url, array_replace($args, ['decompress' => false, 'headers' => ['Cache-Control' => 'no-cache', 'Accept-Encoding' => 'identity']])), 'x-cacheoosh-cache');
 			if (!in_array($public, ['', 'HIT-TURBO'], true)) {
 				self::$got = $public;
 				return 'dropin';
@@ -68,8 +68,8 @@ final class SelfTest {
 		// OpenLiteSpeed ignores AddEncoding: gzip bytes without a Content-Encoding header would be garbage.
 		$body = (string) wp_remote_retrieve_body($second);
 		if (str_starts_with($body, "\x1f\x8b") && '' === (string) wp_remote_retrieve_header($second, 'content-encoding')) {
-			if (!get_option('mycache_no_gz')) {
-				update_option('mycache_no_gz', 1, false);
+			if (!get_option('cacheoosh_no_gz')) {
+				update_option('cacheoosh_no_gz', 1, false);
 				Installer::writeConfig();
 				return 'error';
 			}

@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-namespace MyHost\MyCache\Cache;
+namespace MyHost\Cacheoosh\Cache;
 
 // phpcs:disable WordPress.WP.AlternativeFunctions -- Cache files need plain PHP file calls: atomic rename, mtime via touch, return values; WP_Filesystem may be FTP and is not loaded for visitors.
 
@@ -14,6 +14,7 @@ final class Decision {
 		public readonly string $reason, // '' means cacheable.
 		public readonly string $dir = '',
 		public readonly string $file = '',
+		public readonly string $uri = '', // The checked, decoded path of the request, with a slash at the end.
 	) {}
 
 	public function path(): string {
@@ -70,18 +71,18 @@ final class Runtime {
 			'mobile' => false,
 			'debug' => true,
 			'refresh_key' => '', // Preload sends it to re-render a page that is still fresh.
-			'bypass_cookies' => ['wordpress_logged_in_', 'wp-postpass_', 'comment_author_', 'woocommerce_items_in_cart', 'woocommerce_cart_hash', 'wp_woocommerce_session_', 'woocommerce_recently_viewed', 'mycache_nocache'],
+			'bypass_cookies' => ['wordpress_logged_in_', 'wp-postpass_', 'comment_author_', 'woocommerce_items_in_cart', 'woocommerce_cart_hash', 'wp_woocommerce_session_', 'woocommerce_recently_viewed', 'cacheoosh_nocache'],
 			'bypass_paths' => [],
 			'strip_query' => ['utm_*', 'gclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid', 'dclid', 'yclid', 'ttclid', 'twclid', 'li_fat_id', 'mc_cid', 'mc_eid', '_ga', '_gl', 'ref', 'srsltid'],
 			'include_query' => [],
 			'variant_cookies' => [], // name => list of allowed values.
 			'store_skip_cookies' => [], // Served from the cache, but a page rendered for them is never saved (Store).
-			'purge_at' => [], // Times (Unix) from the mycache_purge_at filter: after each, nothing is served until the cache is purged.
+			'purge_at' => [], // Times (Unix) from the cacheoosh_purge_at filter: after each, nothing is served until the cache is purged.
 		];
 	}
 
 	/**
-	 * Clean the mycache_purge_at filter's list: the newest passed time plus up to 20 future ones, sorted.
+	 * Clean the cacheoosh_purge_at filter's list: the newest passed time plus up to 20 future ones, sorted.
 	 * @return list<int>
 	 */
 	public static function purgeTimes(array $raw, int $now): array {
@@ -120,7 +121,7 @@ final class Runtime {
 	/** Preload's secret header: re-render and store even though the copy is still fresh. */
 	public function wantsRefresh(array $server): bool {
 		$key = (string) ($this->cfg['refresh_key'] ?? '');
-		return '' !== $key && hash_equals($key, (string) ($server['HTTP_X_MYCACHE_REFRESH'] ?? ''));
+		return '' !== $key && hash_equals($key, (string) ($server['HTTP_X_CACHEOOSH_REFRESH'] ?? ''));
 	}
 
 	/**
@@ -187,7 +188,7 @@ final class Runtime {
 			}
 			if ($kept) {
 				ksort($kept);
-				$suffix .= '-q' . substr(sha1(http_build_query($kept)), 0, 12);
+				$suffix .= '-q' . sha1(http_build_query($kept));
 			}
 		}
 
@@ -206,7 +207,7 @@ final class Runtime {
 			$suffix .= '-' . $name . '-' . $value;
 		}
 
-		return new Decision('', $c['base'] . '/' . $host . $path, 'index' . $suffix . '.html');
+		return new Decision('', $c['base'] . '/' . $host . $path, 'index' . $suffix . '.html', $path);
 	}
 
 	/** Serve a fresh cached file and exit, or return false on miss. */
@@ -250,7 +251,7 @@ final class Runtime {
 		header('Vary: Accept-Encoding' . ($this->cfg['mobile'] ? ', User-Agent, Sec-CH-UA-Mobile' : ''));
 		header('X-LiteSpeed-Cache-Control: no-cache');
 		if ($this->cfg['debug']) {
-			header('X-MyCache-Cache: ' . ($stale ? 'HIT-STALE' : 'HIT-FAST'));
+			header('X-Cacheoosh-Cache: ' . ($stale ? 'HIT-STALE' : 'HIT-FAST'));
 		}
 		foreach (self::savedHeaders($file) as $h) {
 			header($h, false); // Two saved lines with one name (two CSPs) both go out.
@@ -302,7 +303,7 @@ final class Runtime {
 	/** A visit whose render Store::reason() may save: no HEAD, tracking parameters, other forms of the host or shopper cookies. Only these hold a lock. */
 	private function maySave(array $server): bool {
 		if ('GET' !== ($server['REQUEST_METHOD'] ?? '') || str_contains((string) ($server['REQUEST_URI'] ?? ''), '?')
-			|| !in_array(strtolower((string) ($server['HTTP_HOST'] ?? '')), $this->cfg['hosts'], true)) {
+			|| !in_array(strtolower((string) ($server['HTTP_HOST'] ?? '')), (array) ($this->cfg['host_forms'] ?? $this->cfg['hosts']), true)) {
 			return false;
 		}
 		$skip = array_map(static fn($p) => strtr((string) $p, '. ', '__'), (array) ($this->cfg['store_skip_cookies'] ?? []));

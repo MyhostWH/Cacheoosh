@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace MyHost\MyCache\Cache;
+namespace MyHost\Cacheoosh\Cache;
 
 // phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL, PluginCheck.Security.DirectDB -- Own tables and core tables in bulk; table names come from $wpdb->prefix, every value goes through prepare() or (int).
 
@@ -24,16 +24,16 @@ final class Index {
 	private static array $tags = [];
 
 	public static function table(): string {
-		return $GLOBALS['wpdb']->prefix . 'mycache_cache_index';
+		return $GLOBALS['wpdb']->prefix . 'cacheoosh_cache_index';
 	}
 
 	public static function tagTable(): string {
-		return $GLOBALS['wpdb']->prefix . 'mycache_cache_tags';
+		return $GLOBALS['wpdb']->prefix . 'cacheoosh_cache_tags';
 	}
 
 	/** Creates or upgrades the tables; cheap no-op when current. */
 	public static function maybeInstall(): void {
-		if (self::VERSION === get_option('mycache_db_version') || get_transient('mycache_db_retry')) {
+		if (self::VERSION === get_option('cacheoosh_db_version') || get_transient('cacheoosh_db_retry')) {
 			return;
 		}
 		global $wpdb;
@@ -60,17 +60,17 @@ final class Index {
 		) $charset;");
 		foreach ([self::table(), self::tagTable()] as $table) {
 			if ($table !== $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($table)))) {
-				set_transient('mycache_db_retry', 1, HOUR_IN_SECONDS); // CREATE failed (permissions, disk): try again in an hour, not on every load.
+				set_transient('cacheoosh_db_retry', 1, HOUR_IN_SECONDS); // CREATE failed (permissions, disk): try again in an hour, not on every load.
 				return;
 			}
 		}
-		update_option('mycache_db_version', self::VERSION, true); // Autoloaded: checked on every admin load.
+		update_option('cacheoosh_db_version', self::VERSION, true); // Autoloaded: checked on every admin load.
 	}
 
 	public static function drop(): void {
 		global $wpdb;
 		$wpdb->query('DROP TABLE IF EXISTS ' . self::tagTable() . ', ' . self::table());
-		delete_option('mycache_db_version');
+		delete_option('cacheoosh_db_version');
 	}
 
 	// ---- Collection -----------------------------------------------------------
@@ -113,7 +113,7 @@ final class Index {
 	}
 
 	private static function collecting(): bool {
-		$d = $GLOBALS['mycache_decision'] ?? null;
+		$d = $GLOBALS['cacheoosh_decision'] ?? null;
 		return $d instanceof Decision && '' === $d->reason;
 	}
 
@@ -327,7 +327,7 @@ final class Index {
 
 	public static function truncate(): void {
 		global $wpdb;
-		if (self::VERSION === get_option('mycache_db_version')) {
+		if (self::VERSION === get_option('cacheoosh_db_version')) {
 			$wpdb->query('TRUNCATE TABLE ' . self::tagTable()); // Visit counts stay: they pick the pages whose phone copy preload warms.
 		}
 	}

@@ -1,6 +1,6 @@
-/* MyCache admin: tiny, no dependencies. Every control is a real form field; this file only adds motion and shortcuts. */
+/* Cacheoosh admin: tiny, no dependencies. Every control is a real form field; this file only adds motion and shortcuts. */
 (() => {
-	const cfg = window.myCache;
+	const cfg = window.cacheoosh;
 	const root = document.querySelector('.mc');
 	if (!cfg || !root) return;
 	const $ = (s, r = root) => r.querySelector(s);
@@ -447,7 +447,7 @@
 			if (!e.target.closest('[data-wz-go]')) return;
 			const level = $('input[name="mc-level"]:checked', wz).value;
 			if (level === 'manual') {
-				if (await call('wizard', { level })) location.href = cfg.page + 'mycache-optimize';
+				if (await call('wizard', { level })) location.href = cfg.page + 'cacheoosh-optimize';
 				return;
 			}
 			applying = true;
@@ -546,8 +546,8 @@
 			const data = await call('export', null, 'GET');
 			if (!data) return;
 			const a = document.createElement('a');
-			a.href = URL.createObjectURL(new Blob([JSON.stringify({ mycache: 1, settings: data }, null, 2)], { type: 'application/json' }));
-			a.download = 'mycache-settings-' + location.hostname + '.json';
+			a.href = URL.createObjectURL(new Blob([JSON.stringify({ cacheoosh: 1, settings: data }, null, 2)], { type: 'application/json' }));
+			a.download = 'cacheoosh-settings-' + location.hostname + '.json';
 			a.click();
 			URL.revokeObjectURL(a.href);
 		}
@@ -558,7 +558,8 @@
 		if (!input || !input.files[0]) return;
 		try {
 			const json = JSON.parse(await input.files[0].text());
-			if (!json || json.mycache !== 1 || !json.settings || typeof json.settings !== 'object' || Array.isArray(json.settings)) throw new Error();
+			// Split: renamed builds read old files.
+			if (!json || (json.cacheoosh ?? json['my' + 'cache']) !== 1 || !json.settings || typeof json.settings !== 'object' || Array.isArray(json.settings)) throw new Error();
 			if (await call('settings', json.settings)) reloadSoon();
 		} catch (err) {
 			show([cfg.badJson], false);

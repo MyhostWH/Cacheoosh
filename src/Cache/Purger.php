@@ -1,9 +1,9 @@
 <?php
 declare(strict_types=1);
 
-namespace MyHost\MyCache\Cache;
+namespace MyHost\Cacheoosh\Cache;
 
-use MyHost\MyCache\Preload;
+use MyHost\Cacheoosh\Preload;
 
 /**
  * Collects purge targets during a request and applies them once at shutdown,
@@ -22,8 +22,8 @@ final class Purger {
 	private static bool $all = false;
 	private static bool $hooked = false;
 	private static bool $delayRewarm = false;
-	public const REWARM_HOOK = 'mycache_rewarm';
-	public const COMMENT_LISTS_HOOK = 'mycache_comment_lists';
+	public const REWARM_HOOK = 'cacheoosh_rewarm';
+	public const COMMENT_LISTS_HOOK = 'cacheoosh_comment_lists';
 
 	/** Options printed on many pages. The WooCommerce ones also change through REST and WP-CLI, without its settings screen. */
 	private const PRINTED_OPTIONS = [
@@ -65,10 +65,10 @@ final class Purger {
 		}
 		add_action(self::REWARM_HOOK, static fn() => Preload::restart(Preload::defaultUrls()));
 		add_action(self::COMMENT_LISTS_HOOK, [self::class, 'purgeCommentLists']);
-		add_action('mycache_purge_all', [self::class, 'purgeAllNow'], 10, 0);
+		add_action('cacheoosh_purge_all', [self::class, 'purgeAllNow'], 10, 0);
 	}
 
-	/** Public API, do_action( 'mycache_purge_all' ) or mycache_purge_all(): empty the whole cache now, not at shutdown. */
+	/** Public API, do_action( 'cacheoosh_purge_all' ) or cacheoosh_purge_all(): empty the whole cache now, not at shutdown. */
 	public static function purgeAllNow(): void {
 		self::all();
 		self::flush();
@@ -222,10 +222,10 @@ final class Purger {
 			return; // Already queued (also stops translation loops).
 		}
 		self::$posts[$post->ID] = true;
-		foreach ((array) apply_filters('mycache_related_urls', [], $post) as $u) {
+		foreach ((array) apply_filters('cacheoosh_related_urls', [], $post) as $u) {
 			self::url((string) $u, 3); // E.g. each language's home page.
 		}
-		foreach ((array) apply_filters('mycache_related_posts', [], $post) as $related) {
+		foreach ((array) apply_filters('cacheoosh_related_posts', [], $post) as $related) {
 			$r = get_post((int) $related);
 			if ($r) {
 				self::post($r);
@@ -282,7 +282,7 @@ final class Purger {
 			'wpcf7_contact_form', 'wpforms', // Forms are embedded in pages and widgets.
 			'wp_font_family', 'wp_font_face', // Font Library: Beaver Builder deletes all its layout CSS on these saves.
 		];
-		return (array) apply_filters('mycache_purge_all_post_types', $types);
+		return (array) apply_filters('cacheoosh_purge_all_post_types', $types);
 	}
 
 	/** Queue a URL, plus its pagination pages 2..$pages. */
@@ -310,13 +310,13 @@ final class Purger {
 	}
 
 	public static function flush(): void {
-		if (!\MyHost\MyCache\Settings::get('enabled')) {
+		if (!\MyHost\Cacheoosh\Settings::get('enabled')) {
 			self::reset();
 			return;
 		}
 		if (self::$all) {
 			FileStore::purgeAll();
-			update_option('mycache_last_purge', time(), false); // Shown on the dashboard.
+			update_option('cacheoosh_last_purge', time(), false); // Shown on the dashboard.
 			if (self::$delayRewarm) {
 				wp_clear_scheduled_hook(self::REWARM_HOOK);
 				wp_schedule_single_event(time() + wp_rand(0, HOUR_IN_SECONDS), self::REWARM_HOOK);
@@ -353,7 +353,7 @@ final class Purger {
 		// A latest-posts or comments widget in a sidebar tags every page: purging them all on each publish empties the cache.
 		// Over the cap only the most visited are purged per kind; the rest refresh when they expire. Pages kept until
 		// purged (lifetime 0) never expire, so then all of them go.
-		$cap = \MyHost\MyCache\Settings::get('ttl_days') ? (int) apply_filters('mycache_list_purge_cap', self::LIST_PURGE_CAP) : 0;
+		$cap = \MyHost\Cacheoosh\Settings::get('ttl_days') ? (int) apply_filters('cacheoosh_list_purge_cap', self::LIST_PURGE_CAP) : 0;
 		$urls = [];
 		foreach (self::$tags as $kind => $objects) {
 			$urls = array_merge($urls, Index::listUrls((string) $kind, array_keys($objects), max(0, $cap), $take));
@@ -370,17 +370,20 @@ final class Purger {
 		self::$all = self::$delayRewarm = false;
 	}
 
-	/** True for a URL on one of the site's hosts (home or siteurl), any case, with no explicit port. */
+	/** True for a URL on one of the site's hosts (home or siteurl), any case, with no port or the site's own. */
 	public static function isOwnUrl(string $url): bool {
 		$host = strtolower((string) wp_parse_url($url, PHP_URL_HOST));
-		return '' !== $host && null === wp_parse_url($url, PHP_URL_PORT) && in_array($host, \MyHost\MyCache\Plugin::runtimeConfig()['hosts'], true);
+		$port = wp_parse_url($url, PHP_URL_PORT);
+		return '' !== $host && in_array(null === $port ? $host : $host . ':' . $port, \MyHost\Cacheoosh\Plugin::runtimeConfig()['host_forms'], true);
 	}
 
 	public static function purgeUrl(string $url): int {
 		$host = strtolower((string) wp_parse_url($url, PHP_URL_HOST));
-		$home = \MyHost\MyCache\Plugin::homePath();
+		$home = \MyHost\Cacheoosh\Plugin::homePath();
 		$path = (string) wp_parse_url($url, PHP_URL_PATH) ?: '/';
-		$path = rawurldecode($path) . '/' === $home ? $home : PathNormalizer::normalize($path, str_ends_with((string) get_option('permalink_structure'), '/'), $home);
+		$slash = str_ends_with((string) get_option('permalink_structure'), '/');
+		// Either form names the same folder: an address typed without its last slash still purges.
+		$path = rawurldecode($path) . '/' === $home ? $home : PathNormalizer::normalize($path, $slash, $home) ?? PathNormalizer::normalize($path, !$slash, $home);
 		if ('' === $host || null === $path) {
 			return 0;
 		}

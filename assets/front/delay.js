@@ -1,5 +1,5 @@
 /**
- * MyCache: runs scripts held as type="text/mycache-delay" on the first interaction, or after data-timeout seconds.
+ * Cacheoosh: runs scripts held as type="text/cacheoosh-delay" on the first interaction, or after data-timeout seconds.
  * HtmlOptimizer inlines it before </body> (minified).
  */
 (() => {
@@ -46,7 +46,7 @@
 		ev.forEach((n) => removeEventListener(n, run, op));
 		const q = [],
 			add = EventTarget.prototype.addEventListener,
-			old = [...D.querySelectorAll('script[type="text/mycache-delay"]')];
+			old = [...D.querySelectorAll('script[type="text/cacheoosh-delay"]')];
 		j0 = jq().length;
 		o0 = W.onload;
 
@@ -62,7 +62,7 @@
 		for (const s of old) {
 			if (s.src) {
 				const l = D.createElement("link");
-				l.rel = s.dataset.mycacheType === "module" ? "modulepreload" : "preload";
+				l.rel = s.dataset.cacheooshType === "module" ? "modulepreload" : "preload";
 				l.as = "script";
 				l.href = s.src;
 				s.nonce && (l.nonce = s.nonce);
@@ -74,8 +74,8 @@
 			for (const old1 of old) {
 				await new Promise((done) => {
 					const s = D.createElement("script");
-					for (const a of old1.attributes) "type" !== a.name && "data-mycache-type" !== a.name && s.setAttribute(a.name, a.value);
-					old1.dataset.mycacheType && (s.type = old1.dataset.mycacheType);
+					for (const a of old1.attributes) "type" !== a.name && "data-cacheoosh-type" !== a.name && s.setAttribute(a.name, a.value);
+					old1.dataset.cacheooshType && (s.type = old1.dataset.cacheooshType);
 					if (old1.src) {
 						s.async = !1;
 						s.addEventListener("load", done);

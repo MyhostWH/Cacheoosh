@@ -1,26 +1,26 @@
 <?php
 declare(strict_types=1);
 
-namespace MyHost\MyCache;
+namespace MyHost\Cacheoosh;
 
-use MyHost\MyCache\Admin\Rest;
-use MyHost\MyCache\Cache\Purger;
-use MyHost\MyCache\Optimize\DbCleanup;
-use MyHost\MyCache\Serve\Installer;
+use MyHost\Cacheoosh\Admin\Rest;
+use MyHost\Cacheoosh\Cache\Purger;
+use MyHost\Cacheoosh\Optimize\DbCleanup;
+use MyHost\Cacheoosh\Serve\Installer;
 
 /**
- * Manage MyCache from the command line.
+ * Manage Cacheoosh from the command line.
  *
  * ## EXAMPLES
  *
- *     wp mycache status
- *     wp mycache purge
- *     wp mycache purge https://example.com/about/
+ *     wp cacheoosh status
+ *     wp cacheoosh purge
+ *     wp cacheoosh purge https://example.com/about/
  */
 final class Cli {
 
 	public static function register(): void {
-		\WP_CLI::add_command('mycache', self::class);
+		\WP_CLI::add_command('cacheoosh', self::class);
 	}
 
 	/**
@@ -37,7 +37,7 @@ final class Cli {
 	 */
 	public function status(array $args, array $assoc): void {
 		$st = Rest::status();
-		$disk = get_option('mycache_disk_report');
+		$disk = get_option('cacheoosh_disk_report');
 		$row = [
 			'enabled' => $st['enabled'],
 			'serve_path' => $st['serve_path'],
@@ -104,7 +104,7 @@ final class Cli {
 	/** Run the hourly cleanup now (expired pages, disk caps). */
 	public function gc(): void {
 		Preload::gc();
-		$r = (array) get_option('mycache_disk_report', []);
+		$r = (array) get_option('cacheoosh_disk_report', []);
 		\WP_CLI::success(sprintf('%d files, %s, %d pages evicted.', $r['files'] ?? 0, size_format($r['bytes'] ?? 0) ?: '0 B', $r['evicted'] ?? 0));
 	}
 

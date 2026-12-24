@@ -1,5 +1,5 @@
 /**
- * MyCache: starts held Elementor background videos on the first interaction.
+ * Cacheoosh: starts held Elementor background videos on the first interaction.
  * HtmlOptimizer::holdBackgroundVideo() swaps "video" for "classic" in data-settings and marks the element.
  */
 (function () {
@@ -15,8 +15,8 @@
 		});
 		var f = window.elementorFrontend,
 			$ = window.jQuery;
-		document.querySelectorAll("[data-mycache-bgv]").forEach(function (el) {
-			el.removeAttribute("data-mycache-bgv");
+		document.querySelectorAll("[data-cacheoosh-bgv]").forEach(function (el) {
+			el.removeAttribute("data-cacheoosh-bgv");
 			el.setAttribute("data-settings", el.getAttribute("data-settings").replace('"background_background":"classic"', '"background_background":"video"'));
 			if (f && f.elementsHandler && $) {
 				$(el).removeData("settings");

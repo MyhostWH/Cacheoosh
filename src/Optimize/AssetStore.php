@@ -5,9 +5,9 @@
  */
 declare(strict_types=1);
 
-namespace MyHost\MyCache\Optimize;
+namespace MyHost\Cacheoosh\Optimize;
 
-use MyHost\MyCache\Cache\FileStore;
+use MyHost\Cacheoosh\Cache\FileStore;
 
 final class AssetStore {
 
@@ -44,7 +44,7 @@ final class AssetStore {
 			return $src;
 		}
 		$css = 'css' === $ext;
-		$swap = $css && \MyHost\MyCache\Settings::get('font_swap');
+		$swap = $css && \MyHost\Cacheoosh\Settings::get('font_swap');
 		$base = basename($file, ".$ext");
 		if (!$css && preg_match('~/(?:plugins|themes|mu-plugins)/([^/]+)/~', $file, $m)) {
 			$base = $m[1] . '-' . $base; // Keyword exclusions (delay, defer) often name the plugin folder.
@@ -138,7 +138,7 @@ final class AssetStore {
 	}
 
 	private static function url(string $name): string {
-		return content_url('cache/mycache/assets/' . $name);
+		return content_url('cache/cacheoosh/assets/' . $name);
 	}
 
 	/** Hourly: drop copies no page can link any more; over a cap, stop making copies. */

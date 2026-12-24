@@ -1,6 +1,16 @@
 # Changelog
 
-All notable changes to MyCache. Versions follow [semantic versioning](https://semver.org/).
+All notable changes to Cacheoosh. Versions follow [semantic versioning](https://semver.org/).
+
+## 0.2.24 - 2026-12-24
+
+- Updates now refresh the small file WordPress loads before the cache, not only the settings.
+- Purge page works when the address is typed without its last slash.
+- Sites on their own port (such as :8443) now save pages.
+- The setup wizard says that Recommended copies the site's Google Fonts.
+- Pages that show details of the visitor's request are no longer saved for everyone.
+- Pages that another plugin changes at the very last moment are no longer saved without that change.
+- The readme says exactly what the two optional Google features send.
 
 ## 0.2.23 - 2026-12-23
 
@@ -42,9 +52,9 @@ All notable changes to MyCache. Versions follow [semantic versioning](https://se
 
 ## 0.2.18 - 2026-12-20
 
-- Public API for other plugins: `mycache_purge_all()` and the `mycache_purge_all` action now empty the cache at once, not at the end of the request.
-- New `mycache_purge_at` filter: other plugins can set times when the whole cache is emptied, without waiting for WP-Cron on a fully cached site.
-- New `mycache_preload_paused` filter to pause preload.
+- Public API for other plugins: `cacheoosh_purge_all()` and the `cacheoosh_purge_all` action now empty the cache at once, not at the end of the request.
+- New `cacheoosh_purge_at` filter: other plugins can set times when the whole cache is emptied, without waiting for WP-Cron on a fully cached site.
+- New `cacheoosh_preload_paused` filter to pause preload.
 - Site Health recommends a server cron job when purge times are set in TURBO mode.
 
 ## 0.2.17 - 2026-12-19
@@ -58,7 +68,7 @@ All notable changes to MyCache. Versions follow [semantic versioning](https://se
 
 ## 0.2.16 - 2026-12-16
 
-- TURBO on LiteSpeed: when the server takes a while to load the new rules, MyCache now checks again in the background and switches to TURBO by itself.
+- TURBO on LiteSpeed: when the server takes a while to load the new rules, Cacheoosh now checks again in the background and switches to TURBO by itself.
 - TURBO on Apache and LiteSpeed: works on sites using a non-standard port, and cached pages send the same character set as other pages.
 - Turning the cache off and on again no longer drops the WP_CACHE line from wp-config.php.
 - On large sites with a latest-posts or comments widget on every page, publishing refreshes the most visited pages instead of all of them.
@@ -88,7 +98,7 @@ All notable changes to MyCache. Versions follow [semantic versioning](https://se
 
 ## 0.2.12 - 2026-12-15
 
-- Admin notices from WordPress and other plugins show on MyCache screens again.
+- Admin notices from WordPress and other plugins show on Cacheoosh screens again.
 - Added scripts are built by WordPress, so a site security policy (nonce) reaches them.
 - Cache files are handled through WordPress's file API.
 
@@ -111,17 +121,17 @@ All notable changes to MyCache. Versions follow [semantic versioning](https://se
 
 ## 0.2.2 - 2026-12-15
 
-- Works with Cookie Banner Pro's Deep Blocking: pages are cached again. Its "do not cache" flag is ignored when only that plugin set it, because MyCache saves the page after the trackers are blocked. Pages built for a visitor who already made a consent choice are never saved, and saving the plugin's settings clears the cache.
+- Works with Cookie Banner Pro's Deep Blocking: pages are cached again. Its "do not cache" flag is ignored when only that plugin set it, because Cacheoosh saves the page after the trackers are blocked. Pages built for a visitor who already made a consent choice are never saved, and saving the plugin's settings clears the cache.
 
 ## 0.2.0 - 2026-12-14
 
 First public release (experimental).
 
-- "Experimental" notice on every MyCache screen and in the setup wizard.
+- "Experimental" notice on every Cacheoosh screen and in the setup wizard.
 - TURBO works on LiteSpeed behind Cloudflare: the setup check no longer fails at random on compressed pages.
 - TURBO rules stop serving when the plugin folder is deleted (for example by FTP).
 - More changes clear the cache: widget text, reading settings, plugin activation, user profiles, image edits, WooCommerce currency and tax, date and post-type archives.
-- Security: the `mycache_capability` filter can no longer open settings, database or mode changes to other roles; settings import is bounded; Reset changes the preload key; a renamed login cookie still skips the cache.
+- Security: the `cacheoosh_capability` filter can no longer open settings, database or mode changes to other roles; settings import is bounded; Reset changes the preload key; a renamed login cookie still skips the cache.
 - Fixes: auto-draft cleanup keeps drafts younger than a week; "Purge all" never reports success without deleting; `wp-config.php` files starting with `declare(strict_types=1)` stay valid; weak ETags get a 304; CSS minifier keeps `/*` inside `url()`; delayed scripts keep `onload` and skip `nomodule` and `document.write`.
 - Preload can be switched off completely, so only visitors fill the cache.
 - WooCommerce settings appear only when WooCommerce is active.

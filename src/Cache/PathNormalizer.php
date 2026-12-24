@@ -8,7 +8,7 @@
  */
 declare(strict_types=1);
 
-namespace MyHost\MyCache\Cache;
+namespace MyHost\Cacheoosh\Cache;
 
 final class PathNormalizer {
 

@@ -5,7 +5,7 @@
  */
 declare(strict_types=1);
 
-namespace MyHost\MyCache\Optimize;
+namespace MyHost\Cacheoosh\Optimize;
 
 final class HtmlOptimizer {
 
@@ -17,7 +17,6 @@ final class HtmlOptimizer {
 		'tranzila', 'cardcom', 'meshulam', 'icredit', 'payplus', 'pelecard',
 		'recaptcha', 'turnstile', 'hcaptcha',
 		'cookiebot', 'complianz', 'cookieyes', 'cookie-law-info', 'borlabs', 'usercentrics', 'termly', 'onetrust',
-		'mycache',
 	];
 
 	private const JS_TYPES = ['', 'text/javascript', 'application/javascript', 'module'];
@@ -110,7 +109,7 @@ final class HtmlOptimizer {
 				$out = self::injectLoader($out, (int) $o['delay_timeout']);
 			}
 			if ($videos) {
-				$out = self::injectScript($out, 'mycache-bgv', 'bgvideo.js');
+				$out = self::injectScript($out, 'cacheoosh-bgv', 'bgvideo.js');
 			}
 			return $out;
 		} catch (\Throwable $e) {
@@ -196,7 +195,7 @@ final class HtmlOptimizer {
 		// Same host as the site used: a nocookie embed stays nocookie.
 		$embed = 'https://www.' . $m[1] . '.com/embed/' . $m[2] . '?' . http_build_query($query);
 		// Strip, don't encode: set_attribute() on WP < 6.9 does not double-encode, so &quot; would decode back into the srcdoc.
-		$title = str_replace(['"', "'", '<', '>', '&'], '', (string) ($p->get_attribute('title') ?: __('YouTube video', 'mycache')));
+		$title = str_replace(['"', "'", '<', '>', '&'], '', (string) ($p->get_attribute('title') ?: __('YouTube video', 'cacheoosh')));
 		$doc = '<style>*{padding:0;margin:0;overflow:hidden}html,body{height:100%}img,span{position:absolute;width:100%;top:0;bottom:0;margin:auto}img{height:100%;object-fit:cover}span{height:1.5em;text-align:center;font:48px/1.5 sans-serif;color:#fff;text-shadow:0 0 .5em #000}</style>'
 			. '<a href="' . htmlspecialchars($embed, ENT_QUOTES) . '"><img src="https://i.ytimg.com/vi/' . $m[2] . '/hqdefault.jpg" alt="' . $title . '" loading="lazy"><span>&#9654;</span></a>';
 		$p->set_attribute('srcdoc', $doc);
@@ -260,9 +259,9 @@ final class HtmlOptimizer {
 			return false;
 		}
 		if ('' !== $type) {
-			$p->set_attribute('data-mycache-type', $type);
+			$p->set_attribute('data-cacheoosh-type', $type);
 		}
-		$p->set_attribute('type', 'text/mycache-delay');
+		$p->set_attribute('type', 'text/cacheoosh-delay');
 		return true;
 	}
 
@@ -282,7 +281,7 @@ final class HtmlOptimizer {
 			return $html;
 		}
 		$js = JsMinifier::minify(trim((string) file_get_contents(dirname(__DIR__, 2) . '/assets/front/delay.js'))); // Readable file, small inline copy.
-		$tag = wp_get_inline_script_tag($js, ['id' => 'mycache-delay', 'data-timeout' => (string) max(0, $timeout)]);
+		$tag = wp_get_inline_script_tag($js, ['id' => 'cacheoosh-delay', 'data-timeout' => (string) max(0, $timeout)]);
 		return substr($html, 0, $pos) . $tag . substr($html, $pos);
 	}
 
@@ -299,7 +298,7 @@ final class HtmlOptimizer {
 			return false;
 		}
 		$p->set_attribute('data-settings', str_replace('"background_background":"video"', '"background_background":"classic"', $settings));
-		$p->set_attribute('data-mycache-bgv', true);
+		$p->set_attribute('data-cacheoosh-bgv', true);
 		return true;
 	}
 

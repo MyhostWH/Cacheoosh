@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace MyHost\MyCache\Serve;
+namespace MyHost\Cacheoosh\Serve;
 
 /**
  * Self-test requests from the site to itself that skip a CDN or proxy in front (Cloudflare and the like).
@@ -26,7 +26,7 @@ final class Loopback {
 			curl_setopt($handle, CURLOPT_RESOLVE, [$host . ':' . $port . ':' . (str_contains($ip, ':') ? '[' . $ip . ']' : $ip)]); // phpcs:ignore WordPress.WP.AlternativeFunctions.curl_curl_setopt -- WordPress has no setting for the address.
 		};
 		// This server's own certificate may be one only the CDN trusts (Cloudflare Origin CA).
-		$args = array_replace($args, ['sslverify' => false, 'mycache_ip' => $ip]);
+		$args = array_replace($args, ['sslverify' => (bool) apply_filters('https_local_ssl_verify', false), 'cacheoosh_ip' => $ip]); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress's own hook for requests to itself.
 		add_action('http_api_curl', $pin);
 		try {
 			return wp_remote_get($url, $args);
@@ -48,11 +48,11 @@ final class Loopback {
 
 	/**
 	 * The answer comes from this site. This server's address may also answer with its default site
-	 * (shared hosting): no MyCache header, or LIVE-host when that site runs MyCache too.
+	 * (shared hosting): no Cacheoosh header, or LIVE-host when that site runs Cacheoosh too.
 	 */
 	public static function ours(mixed $res): bool {
 		$code = is_wp_error($res) ? 500 : (int) wp_remote_retrieve_response_code($res);
 		return $code < 500 && !in_array($code, [401, 403, 429], true) // Refused here: a plugin or rule may let only the CDN in.
-			&& !in_array((string) wp_remote_retrieve_header($res, 'x-mycache-cache'), ['', 'LIVE-host'], true);
+			&& !in_array((string) wp_remote_retrieve_header($res, 'x-cacheoosh-cache'), ['', 'LIVE-host'], true);
 	}
 }

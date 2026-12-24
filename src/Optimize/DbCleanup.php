@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace MyHost\MyCache\Optimize;
+namespace MyHost\Cacheoosh\Optimize;
 
 // phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL, PluginCheck.Security.DirectDB -- Own tables and core tables in bulk; table names come from $wpdb->prefix, every value goes through prepare() or (int).
 
@@ -15,15 +15,15 @@ final class DbCleanup {
 	/** @return array<string,string> task => label */
 	public static function tasks(): array {
 		$tasks = [
-			'revisions' => __('Post revisions', 'mycache'),
-			'auto_drafts' => __('Auto-drafts', 'mycache'),
-			'trashed_posts' => __('Trashed posts', 'mycache'),
-			'spam_comments' => __('Spam comments', 'mycache'),
-			'trashed_comments' => __('Trashed comments', 'mycache'),
-			'expired_transients' => __('Expired transients', 'mycache'),
+			'revisions' => __('Post revisions', 'cacheoosh'),
+			'auto_drafts' => __('Auto-drafts', 'cacheoosh'),
+			'trashed_posts' => __('Trashed posts', 'cacheoosh'),
+			'spam_comments' => __('Spam comments', 'cacheoosh'),
+			'trashed_comments' => __('Trashed comments', 'cacheoosh'),
+			'expired_transients' => __('Expired transients', 'cacheoosh'),
 		];
 		if (self::wooSessionsTable()) {
-			$tasks['woo_sessions'] = __('Expired WooCommerce sessions', 'mycache');
+			$tasks['woo_sessions'] = __('Expired WooCommerce sessions', 'cacheoosh');
 		}
 		return $tasks;
 	}
@@ -113,7 +113,7 @@ final class DbCleanup {
 	 */
 	public static function protectedTypes(): array {
 		$defaults = ['wp_global_styles', 'wp_template', 'wp_template_part', 'wp_navigation', 'wp_block', 'custom_css'];
-		$extra = apply_filters('mycache_db_protected_types', $defaults);
+		$extra = apply_filters('cacheoosh_db_protected_types', $defaults);
 		$types = array_merge($defaults, is_array($extra) ? array_filter($extra, 'is_string') : []);
 		return array_values(array_unique(array_filter(array_map('sanitize_key', $types))));
 	}
@@ -142,7 +142,7 @@ final class DbCleanup {
 	}
 
 	private static function keep(): int {
-		return max(0, (int) \MyHost\MyCache\Settings::get('revisions'));
+		return max(0, (int) \MyHost\Cacheoosh\Settings::get('revisions'));
 	}
 
 	private static function revisionCount(): int {

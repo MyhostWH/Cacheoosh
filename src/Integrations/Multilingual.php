@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace MyHost\MyCache\Integrations;
+namespace MyHost\Cacheoosh\Integrations;
 
 /**
  * Language and currency plugins.
@@ -18,21 +18,21 @@ namespace MyHost\MyCache\Integrations;
  */
 final class Multilingual {
 
-	public const RATE_HOOK = 'mycache_rate_purge';
+	public const RATE_HOOK = 'cacheoosh_rate_purge';
 
 	public static function register(): void {
-		add_filter('mycache_related_posts', [self::class, 'translations'], 10, 2);
-		add_filter('mycache_related_urls', [self::class, 'homes']);
-		add_filter('mycache_harmless_cookies', [self::class, 'harmless']);
-		add_filter('mycache_variant_cookies', [self::class, 'variants']);
-		add_filter('mycache_include_query', [self::class, 'includeQuery']);
-		add_filter('mycache_store_bypass', [self::class, 'bypass']);
-		add_filter('mycache_bypass_cookies', [self::class, 'bypassCookies']);
-		add_filter('mycache_canonical_url', [self::class, 'canonical']);
+		add_filter('cacheoosh_related_posts', [self::class, 'translations'], 10, 2);
+		add_filter('cacheoosh_related_urls', [self::class, 'homes']);
+		add_filter('cacheoosh_harmless_cookies', [self::class, 'harmless']);
+		add_filter('cacheoosh_variant_cookies', [self::class, 'variants']);
+		add_filter('cacheoosh_include_query', [self::class, 'includeQuery']);
+		add_filter('cacheoosh_store_bypass', [self::class, 'bypass']);
+		add_filter('cacheoosh_bypass_cookies', [self::class, 'bypassCookies']);
+		add_filter('cacheoosh_canonical_url', [self::class, 'canonical']);
 		// Exchange rates are not in the drop-in config: a rate-only edit must purge on its own.
 		foreach (['woocs', 'woo_multi_currency_params'] as $option) {
 			add_action('update_option_' . $option, [self::class, 'onRates'], 10, 2);
-			add_action('add_option_' . $option, [\MyHost\MyCache\Cache\Purger::class, 'all']);
+			add_action('add_option_' . $option, [\MyHost\Cacheoosh\Cache\Purger::class, 'all']);
 		}
 		add_action(self::RATE_HOOK, [self::class, 'purgeRates']);
 		// Currency lists and modes are part of the drop-in config: Plugin::syncConfig() rewrites it on the next admin load.
@@ -59,7 +59,7 @@ final class Multilingual {
 	public static function purgeRates(): void {
 		set_transient(self::RATE_HOOK, time(), HOUR_IN_SECONDS);
 		wp_clear_scheduled_hook(self::RATE_HOOK); // Cron may run late, after a rate update already purged.
-		\MyHost\MyCache\Cache\Purger::all();
+		\MyHost\Cacheoosh\Cache\Purger::all();
 	}
 
 	/**
@@ -199,13 +199,13 @@ final class Multilingual {
 	public static function warnings(): array {
 		$out = [];
 		if ('unsafe' === self::woocsMode()) {
-			$out[] = __('WOOCS keeps each visitor\'s currency on the server, so MyCache does not store pages. In WOOCS → Options, set the currency storage to "cookie".', 'mycache');
+			$out[] = __('WOOCS keeps each visitor\'s currency on the server, so Cacheoosh does not store pages. In WOOCS → Options, set the currency storage to "cookie".', 'cacheoosh');
 		}
 		if ('wcml-currency-by-location' === self::bypass('')) {
-			$out[] = __('WooCommerce Multilingual picks the currency by visitor location, so MyCache does not store pages. Switch WCML to currency by language to use the cache.', 'mycache');
+			$out[] = __('WooCommerce Multilingual picks the currency by visitor location, so Cacheoosh does not store pages. Switch WCML to currency by language to use the cache.', 'cacheoosh');
 		}
 		if (self::curcyActive() && self::curcyAutoDetect()) {
-			$out[] = __('CURCY picks the currency by visitor location. Pages are cached only for visitors who already have a currency cookie.', 'mycache');
+			$out[] = __('CURCY picks the currency by visitor location. Pages are cached only for visitors who already have a currency cookie.', 'cacheoosh');
 		}
 		return $out;
 	}

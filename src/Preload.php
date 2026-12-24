@@ -1,10 +1,10 @@
 <?php
 declare(strict_types=1);
 
-namespace MyHost\MyCache;
+namespace MyHost\Cacheoosh;
 
-use MyHost\MyCache\Cache\FileStore;
-use MyHost\MyCache\Cache\Runtime;
+use MyHost\Cacheoosh\Cache\FileStore;
+use MyHost\Cacheoosh\Cache\Runtime;
 
 /**
  * Warms the pages visitors actually use: the home page, the pages it links to, and pages the
@@ -14,15 +14,15 @@ use MyHost\MyCache\Cache\Runtime;
  */
 final class Preload {
 
-	public const QUEUE = 'mycache_preload_queue';
-	public const HOOK = 'mycache_preload';
+	public const QUEUE = 'cacheoosh_preload_queue';
+	public const HOOK = 'cacheoosh_preload';
 	private const MAX_QUEUE = 500;
 	private const REFRESH_WINDOW = 4500; // Hourly GC + 15 min: popular pages refresh before they expire.
 	private const LINKS = 50;
-	private const LOCK = 'mycache_preload_lock';
-	private const STRIKES = 'mycache_preload_strikes';
-	public const BLOCKED = 'mycache_preload_blocked'; // Cloudflare refused the last run: the address to allow there ('' unknown).
-	private const DONE = 'mycache_preload_done'; // Pages warmed today, for the dashboard.
+	private const LOCK = 'cacheoosh_preload_lock';
+	private const STRIKES = 'cacheoosh_preload_strikes';
+	public const BLOCKED = 'cacheoosh_preload_blocked'; // Cloudflare refused the last run: the address to allow there ('' unknown).
+	private const DONE = 'cacheoosh_preload_done'; // Pages warmed today, for the dashboard.
 	private const MOBILE_TOP = 20; // With the mobile cache on, also warm the phone copy of this many top pages.
 
 	/** @param list<string> $urls */
@@ -113,10 +113,10 @@ final class Preload {
 
 	/** Secret header value that makes the drop-in re-render a still-fresh page for preload. */
 	public static function refreshKey(): string {
-		$key = (string) get_option('mycache_refresh_key', '');
+		$key = (string) get_option('cacheoosh_refresh_key', '');
 		if (strlen($key) < 32) {
 			$key = wp_generate_password(32, false, false);
-			update_option('mycache_refresh_key', $key, true);
+			update_option('cacheoosh_refresh_key', $key, true);
 		}
 		return $key;
 	}
@@ -137,13 +137,13 @@ final class Preload {
 	 *   state: 'off', 'paused' (after an error), 'held' (by another plugin), 'full', 'busy' (another runner) or 'ran'.
 	 */
 	public static function run(): array {
-		$result = static fn(string $state, array $more = []): array => $more + ['state' => $state, 'warmed' => 0, 'unsaved' => 0, 'fresh' => 0, 'left' => self::count(), 'paused' => (string) get_transient('mycache_preload_pause')];
+		$result = static fn(string $state, array $more = []): array => $more + ['state' => $state, 'warmed' => 0, 'unsaved' => 0, 'fresh' => 0, 'left' => self::count(), 'paused' => (string) get_transient('cacheoosh_preload_pause')];
 		if (!Settings::get('enabled') || !Settings::get('preload')) {
 			delete_option(self::QUEUE); // Switched off: what was queued before must not keep fetching.
 			return $result('off');
 		}
-		$held = (bool) apply_filters('mycache_preload_paused', false); // Public API: another plugin pauses preload (e.g. while the site is closed).
-		if ($held || get_transient('mycache_preload_pause')) {
+		$held = (bool) apply_filters('cacheoosh_preload_paused', false); // Public API: another plugin pauses preload (e.g. while the site is closed).
+		if ($held || get_transient('cacheoosh_preload_pause')) {
 			wp_schedule_single_event(time() + 600, self::HOOK);
 			return $result($held ? 'held' : 'paused');
 		}
@@ -169,7 +169,7 @@ final class Preload {
 
 	/** "Preload now": try again even if an earlier failure paused it, and count failures afresh. */
 	public static function unpause(): void {
-		delete_transient('mycache_preload_pause');
+		delete_transient('cacheoosh_preload_pause');
 		delete_option(self::STRIKES);
 	}
 
@@ -177,36 +177,36 @@ final class Preload {
 	public static function summary(array $r): string {
 		switch ($r['state']) {
 			case 'off':
-				return __('Preload is off. Turn it on in the Preload settings.', 'mycache');
+				return __('Preload is off. Turn it on in the Preload settings.', 'cacheoosh');
 			case 'held':
-				return __('Another plugin has paused preload.', 'mycache');
+				return __('Another plugin has paused preload.', 'cacheoosh');
 			case 'paused':
 				/* translators: %s: error message or HTTP status code */
-				return sprintf(__('Preload is paused and retries by itself: %s.', 'mycache'), $r['paused']);
+				return sprintf(__('Preload is paused and retries by itself: %s.', 'cacheoosh'), $r['paused']);
 			case 'full':
-				return __('The cache is nearly full, so preload waits for the next cleanup instead of pushing out older pages.', 'mycache');
+				return __('The cache is nearly full, so preload waits for the next cleanup instead of pushing out older pages.', 'cacheoosh');
 			case 'busy':
-				return __('Preload is already running. Its progress shows in the queue.', 'mycache');
+				return __('Preload is already running. Its progress shows in the queue.', 'cacheoosh');
 		}
 		if ('' !== $r['paused']) {
 			/* translators: %s: error message or HTTP status code */
-			return sprintf(__('Preload stopped and retries by itself: %s.', 'mycache'), $r['paused']);
+			return sprintf(__('Preload stopped and retries by itself: %s.', 'cacheoosh'), $r['paused']);
 		}
 		if (0 === $r['warmed'] + $r['unsaved'] + $r['left']) {
-			return __('Nothing to preload: every page in the list is already cached and fresh.', 'mycache');
+			return __('Nothing to preload: every page in the list is already cached and fresh.', 'cacheoosh');
 		}
 		/* translators: 1: pages fetched now, 2: pages still waiting */
-		$msg = sprintf(__('%1$d pages preloaded now, %2$d waiting.', 'mycache'), $r['warmed'], $r['left']);
+		$msg = sprintf(__('%1$d pages preloaded now, %2$d waiting.', 'cacheoosh'), $r['warmed'], $r['left']);
 		if ($r['unsaved']) {
 			/* translators: %d: pages that were fetched but not saved */
-			$msg .= ' ' . sprintf(__('%d could not be cached: missing pages, errors, redirects or pages that are never cached.', 'mycache'), $r['unsaved']);
+			$msg .= ' ' . sprintf(__('%d could not be cached: missing pages, errors, redirects or pages that are never cached.', 'cacheoosh'), $r['unsaved']);
 		}
 		if ($r['fresh']) {
 			/* translators: %d: pages skipped because they are already cached */
-			$msg .= ' ' . sprintf(__('%d already cached and fresh.', 'mycache'), $r['fresh']);
+			$msg .= ' ' . sprintf(__('%d already cached and fresh.', 'cacheoosh'), $r['fresh']);
 		}
 		if ($r['left']) {
-			$msg .= ' ' . __('The rest continues in the background.', 'mycache');
+			$msg .= ' ' . __('The rest continues in the background.', 'cacheoosh');
 		}
 		return $msg;
 	}
@@ -225,7 +225,7 @@ final class Preload {
 		$check = false !== get_option(self::BLOCKED); // Fetch one page even when all are fresh: the block may be gone.
 		$fresh = 0;
 		$started = microtime(true);
-		$top = $cfg['mobile'] ? array_flip(array_merge([home_url('/')], \MyHost\MyCache\Cache\Index::popular(self::MOBILE_TOP))) : [];
+		$top = $cfg['mobile'] ? array_flip(array_merge([home_url('/')], \MyHost\Cacheoosh\Cache\Index::popular(self::MOBILE_TOP))) : [];
 
 		$rate = max(1, (int) Settings::get('preload_rate'));
 		$key = self::refreshKey();
@@ -234,12 +234,12 @@ final class Preload {
 				'timeout' => 30,
 				'redirection' => 0,
 				'limit_response_size' => 4096,
-				'headers' => ['Accept-Encoding' => 'identity', 'X-MyCache-Refresh' => $key],
-				'user-agent' => 'MyCache-Preload/' . MYCACHE_VERSION . ($mobile ? ' Mobile' : ''),
+				'headers' => ['Accept-Encoding' => 'identity', 'X-Cacheoosh-Refresh' => $key],
+				'user-agent' => 'Cacheoosh-Preload/' . CACHEOOSH_VERSION . ($mobile ? ' Mobile' : ''),
 			]);
 			$code = (int) wp_remote_retrieve_response_code($res);
 			if (in_array($code, [404, 410], true)) {
-				\MyHost\MyCache\Cache\Index::forgetUrl($url); // Deleted or moved: never queue it again.
+				\MyHost\Cacheoosh\Cache\Index::forgetUrl($url); // Deleted or moved: never queue it again.
 			}
 			if (self::cloudflareBlocked($res)) {
 				update_option(self::BLOCKED, self::addressSeenByCloudflare($url) ?: (string) get_option(self::BLOCKED, ''), false);
@@ -267,7 +267,7 @@ final class Preload {
 				if ('' !== $reason) {
 					// Hosting resource limit, overload or a firewall: back off instead of adding load.
 					$strikes = $answered ? 0 : (int) get_option(self::STRIKES, 0); // A success earlier in this run resets the count.
-					set_transient('mycache_preload_pause', $reason, self::pauseFor($strikes));
+					set_transient('cacheoosh_preload_pause', $reason, self::pauseFor($strikes));
 					update_option(self::STRIKES, $strikes + 1, false);
 					array_unshift($queue, $url);
 					$paused = $reason;
@@ -330,11 +330,11 @@ final class Preload {
 		$code = (int) wp_remote_retrieve_response_code($res);
 		if (self::cloudflareBlocked($res)) {
 			/* translators: %d: HTTP status code */
-			return sprintf(__('blocked by Cloudflare (%d)', 'mycache'), $code);
+			return sprintf(__('blocked by Cloudflare (%d)', 'cacheoosh'), $code);
 		}
 		if (401 === $code || 403 === $code) {
 			/* translators: %d: HTTP status code */
-			return sprintf(__('blocked (%d): allow the MyCache-Preload user agent in your firewall', 'mycache'), $code);
+			return sprintf(__('blocked (%d): allow the Cacheoosh-Preload user agent in your firewall', 'cacheoosh'), $code);
 		}
 		return in_array($code, [429, 503, 508], true) ? (string) $code : '';
 	}
@@ -372,7 +372,7 @@ final class Preload {
 
 	public static function clear(): void {
 		delete_option(self::QUEUE);
-		delete_transient('mycache_preload_pause');
+		delete_transient('cacheoosh_preload_pause');
 		delete_option(self::STRIKES);
 		delete_option(self::BLOCKED);
 		delete_option(self::LOCK);
@@ -382,40 +382,40 @@ final class Preload {
 
 	/** Hourly GC: expired files, abandoned trash dirs and temp files; evicts oldest pages over the caps (never everything). @return bool Whether a full count was saved. */
 	public static function gc(): bool {
-		update_option('mycache_gc_ran', time(), false); // For the Site Health cron check, even if this pass can't finish.
+		update_option('cacheoosh_gc_ran', time(), false); // For the Site Health cron check, even if this pass can't finish.
 		$cfg = Plugin::runtimeConfig();
-		\MyHost\MyCache\Cache\Index::prune((int) $cfg['ttl']);
+		\MyHost\Cacheoosh\Cache\Index::prune((int) $cfg['ttl']);
 		$root = FileStore::root();
 		$start = microtime(true);
 		foreach (glob($root . '/trash-*', GLOB_ONLYDIR) ?: [] as $trash) {
 			FileStore::rmTree($trash, $start + 5); // Trash may wait; the page walk keeps most of the budget.
 		}
-		\MyHost\MyCache\Optimize\AssetStore::gc((int) $cfg['ttl']);
-		\MyHost\MyCache\Optimize\Fonts::gc((int) $cfg['ttl']);
+		\MyHost\Cacheoosh\Optimize\AssetStore::gc((int) $cfg['ttl']);
+		\MyHost\Cacheoosh\Optimize\Fonts::gc((int) $cfg['ttl']);
 		if (Settings::get('local_gfonts')) {
-			\MyHost\MyCache\Optimize\Fonts::schedule();
+			\MyHost\Cacheoosh\Optimize\Fonts::schedule();
 		}
-		$report = \MyHost\MyCache\Cache\Gc::run(FileStore::pages(), self::maxFiles(), self::maxBytes(), (int) $cfg['ttl'], max(microtime(true) + 10, $start + 20), (string) get_option('mycache_gc_cursor', ''), (int) $cfg['ttl_short']);
+		$report = \MyHost\Cacheoosh\Cache\Gc::run(FileStore::pages(), self::maxFiles(), self::maxBytes(), (int) $cfg['ttl'], max(microtime(true) + 10, $start + 20), (string) get_option('cacheoosh_gc_cursor', ''), (int) $cfg['ttl_short']);
 		if ('' === $report['cursor']) {
-			delete_option('mycache_gc_cursor');
+			delete_option('cacheoosh_gc_cursor');
 		} else {
-			update_option('mycache_gc_cursor', $report['cursor'], false); // Next pass continues the walk there.
+			update_option('cacheoosh_gc_cursor', $report['cursor'], false); // Next pass continues the walk there.
 		}
-		if (!$report['complete'] && is_array(get_option('mycache_disk_report'))) {
+		if (!$report['complete'] && is_array(get_option('cacheoosh_disk_report'))) {
 			return false; // Time ran out mid-scan: partial counts would mislead; keep the last full report.
 		}
-		$report['full'] = $report['complete'] && \MyHost\MyCache\Cache\Gc::isFull($report, self::maxFiles(), self::maxBytes());
-		$report['churn'] = \MyHost\MyCache\Cache\Gc::churn((array) get_option('mycache_disk_report', []), $report);
-		update_option('mycache_disk_report', $report, true); // Small; read by Store on every miss.
+		$report['full'] = $report['complete'] && \MyHost\Cacheoosh\Cache\Gc::isFull($report, self::maxFiles(), self::maxBytes());
+		$report['churn'] = \MyHost\Cacheoosh\Cache\Gc::churn((array) get_option('cacheoosh_disk_report', []), $report);
+		update_option('cacheoosh_disk_report', $report, true); // Small; read by Store on every miss.
 		if (Settings::get('preload_refresh')) {
-			self::enqueue(\MyHost\MyCache\Cache\Index::dueForRefresh((int) Plugin::runtimeConfig()['ttl'], self::REFRESH_WINDOW, 100));
+			self::enqueue(\MyHost\Cacheoosh\Cache\Index::dueForRefresh((int) Plugin::runtimeConfig()['ttl'], self::REFRESH_WINDOW, 100));
 		}
 		return (bool) $report['complete'];
 	}
 
 	/** Last report at 80% of a cap or more (or full). */
 	public static function nearCap(): bool {
-		$r = get_option('mycache_disk_report');
+		$r = get_option('cacheoosh_disk_report');
 		return is_array($r) && (!empty($r['full']) || $r['files'] >= self::maxFiles() * 0.8 || $r['bytes'] >= self::maxBytes() * 0.8);
 	}
 

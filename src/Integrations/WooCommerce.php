@@ -1,9 +1,9 @@
 <?php
 declare(strict_types=1);
 
-namespace MyHost\MyCache\Integrations;
+namespace MyHost\Cacheoosh\Integrations;
 
-use MyHost\MyCache\Cache\Purger;
+use MyHost\Cacheoosh\Cache\Purger;
 
 /**
  * WooCommerce purge rules. Cart, checkout, account, add-to-cart, wc-ajax and the cart cookies
@@ -21,7 +21,7 @@ final class WooCommerce {
 
 	public const FILTER_PARAMS = ['filter_*', 'query_type_*', 'min_price', 'max_price', 'rating_filter'];
 
-	public const SALE_HOOK = 'mycache_sale_boundary';
+	public const SALE_HOOK = 'cacheoosh_sale_boundary';
 	private const STOCK_PROPS = ['stock_quantity', 'stock_status', 'total_sales', 'date_modified', 'low_stock_amount', 'backorders'];
 	private const PRICE_META = ['_price', '_regular_price', '_sale_price', '_sale_price_dates_from', '_sale_price_dates_to'];
 
@@ -50,7 +50,7 @@ final class WooCommerce {
 		add_action('deleted_post_meta', [self::class, 'onMeta'], 10, 3);
 		add_action(self::SALE_HOOK, [self::class, 'onSaleBoundary']);
 		add_action('shutdown', [self::class, 'resolve'], -1); // Before Purger::flush (priority 0).
-		add_filter('mycache_store_bypass', [self::class, 'storeBypass']);
+		add_filter('cacheoosh_store_bypass', [self::class, 'storeBypass']);
 		add_action('wp_footer', [self::class, 'printCartScript'], 99); // After footer scripts: WooCommerce's own fragments script is known by then.
 		// Switching to plain geolocation: pages cached before must not be served to other countries.
 		add_action('update_option_woocommerce_default_customer_address', [Purger::class, 'all']);
@@ -58,7 +58,7 @@ final class WooCommerce {
 	}
 
 	public static function printCartScript(): void {
-		if (\MyHost\MyCache\Settings::get('woo_cart_cache') && !is_admin()) {
+		if (\MyHost\Cacheoosh\Settings::get('woo_cart_cache') && !is_admin()) {
 			echo self::cartScript(); // phpcs:ignore WordPress.Security.EscapeOutput -- Static script; the URL is JSON-encoded.
 		}
 	}
@@ -73,7 +73,7 @@ final class WooCommerce {
 		return wp_get_inline_script_tag('(function(){'
 			. 'var c=document.cookie,m=c.match(/(?:^|; )woocommerce_items_in_cart=([^;]*)/);'
 			. 'if(!m||!(+m[1]>0)||window.wc_cart_fragments_params)return;'
-			. 'var h=(c.match(/(?:^|; )woocommerce_cart_hash=([^;]*)/)||[])[1]||"",k="mycache_wc_fragments",s;'
+			. 'var h=(c.match(/(?:^|; )woocommerce_cart_hash=([^;]*)/)||[])[1]||"",k="cacheoosh_wc_fragments",s;'
 			. 'function put(f){for(var q in f){try{document.querySelectorAll(q).forEach(function(e){e.outerHTML=f[q];});}catch(x){}}'
 			. 'if(window.jQuery)jQuery(document.body).trigger("wc_fragments_loaded");}'
 			. 'try{s=JSON.parse(sessionStorage.getItem(k)||"null");}catch(x){}'
@@ -81,7 +81,7 @@ final class WooCommerce {
 			. 'fetch(' . $url . ',{method:"POST",credentials:"same-origin"}).then(function(r){return r.json();}).then(function(d){'
 			. 'if(!d||!d.fragments)return;put(d.fragments);'
 			. 'try{sessionStorage.setItem(k,JSON.stringify({h:d.cart_hash||h,f:d.fragments}));}catch(x){}'
-			. '}).catch(function(){});})();', ['id' => 'mycache-cart', 'data-no-delay' => true]);
+			. '}).catch(function(){});})();', ['id' => 'cacheoosh-cart', 'data-no-delay' => true]);
 	}
 
 	/** @param \WC_Product $product */
@@ -139,9 +139,9 @@ final class WooCommerce {
 			return '';
 		}
 		// Only the parameters the Woo switches added: a site's own include_query keys stay its business.
-		$s = \MyHost\MyCache\Settings::all();
+		$s = \MyHost\Cacheoosh\Settings::all();
 		$q = array_filter(wp_unslash($_GET), static fn($k) => (('orderby' === $k) && ($s['woo_sorting'] || $s['woo_filters'])) // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- reads the query only to decide caching; changes nothing.
-			|| ($s['woo_filters'] && \MyHost\MyCache\Cache\Runtime::matches((string) $k, self::FILTER_PARAMS)), ARRAY_FILTER_USE_KEY);
+			|| ($s['woo_filters'] && \MyHost\Cacheoosh\Cache\Runtime::matches((string) $k, self::FILTER_PARAMS)), ARRAY_FILTER_USE_KEY);
 		global $wp_query;
 		$listing = function_exists('is_shop') && (is_shop() || is_product_taxonomy());
 		return self::filterReason($q, $listing, $wp_query instanceof \WP_Query ? (int) $wp_query->found_posts : 0);

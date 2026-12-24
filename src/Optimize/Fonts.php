@@ -6,14 +6,14 @@
  */
 declare(strict_types=1);
 
-namespace MyHost\MyCache\Optimize;
+namespace MyHost\Cacheoosh\Optimize;
 
-use MyHost\MyCache\Cache\FileStore;
-use MyHost\MyCache\Settings;
+use MyHost\Cacheoosh\Cache\FileStore;
+use MyHost\Cacheoosh\Settings;
 
 final class Fonts {
 
-	public const HOOK = 'mycache_fonts';
+	public const HOOK = 'cacheoosh_fonts';
 	private const MAX_COPIES = 40; // Stylesheets kept, all fonts together.
 	private const MAX_WANTS = 10; // Waiting for download at once.
 	private const MAX_FILES = 200; // Per stylesheet: every weight times every subset (Latin, Hebrew, ...).
@@ -53,7 +53,7 @@ final class Fonts {
 			if ($mtime < time() - DAY_IN_SECONDS) {
 				@FileStore::fs()->touch("$dir/$key/style.css"); // Marks it in use, so gc() keeps it.
 			}
-			return content_url("cache/mycache/fonts/$key/style.css");
+			return content_url("cache/cacheoosh/fonts/$key/style.css");
 		}
 		$fail = @filemtime("$dir/$key.fail");
 		if (!is_file("$dir/$key.want") && (false === $fail || $fail < time() - DAY_IN_SECONDS) && !is_file("$dir/.full") && count(glob("$dir/*.want") ?: []) < self::MAX_WANTS) {
@@ -105,12 +105,12 @@ final class Fonts {
 
 	/** One stylesheet per cron request (one can take 15 s on shared hosting), then the next request takes the next. */
 	public static function cron(): void {
-		self::gc((int) \MyHost\MyCache\Plugin::runtimeConfig()['ttl']);
+		self::gc((int) \MyHost\Cacheoosh\Plugin::runtimeConfig()['ttl']);
 		self::work(microtime(true) + 25, 1);
 		$dir = self::dir();
 		if (!glob("$dir/*.want") && is_file("$dir/.stored")) {
 			FileStore::fs()->delete("$dir/.stored", false, 'f');
-			\MyHost\MyCache\Cache\Purger::all(); // Cached pages still link Google: re-render them with the local copies, once per chain.
+			\MyHost\Cacheoosh\Cache\Purger::all(); // Cached pages still link Google: re-render them with the local copies, once per chain.
 		}
 		self::schedule();
 	}

@@ -6,7 +6,7 @@
  */
 declare(strict_types=1);
 
-namespace MyHost\MyCache\Optimize;
+namespace MyHost\Cacheoosh\Optimize;
 
 final class JsMinifier {
 

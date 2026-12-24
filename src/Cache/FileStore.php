@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace MyHost\MyCache\Cache;
+namespace MyHost\Cacheoosh\Cache;
 
 /** Atomic file writes and path-safe deletes under the cache root. */
 final class FileStore {
@@ -18,7 +18,7 @@ final class FileStore {
 	}
 
 	public static function root(): string {
-		return WP_CONTENT_DIR . '/cache/mycache';
+		return WP_CONTENT_DIR . '/cache/cacheoosh';
 	}
 
 	public static function pages(): string {
@@ -87,12 +87,12 @@ final class FileStore {
 			self::drop($d); // They could not go: the page must not be served under them.
 			return false;
 		}
-		// A sibling that fails to write must not survive with the old content next to the new page.
-		if ($ok && in_array('gz', $encodings, true) && function_exists('gzencode') && !self::atomicWrite($d->path() . '.gz', (string) gzencode($html, 6))) {
-			self::fs()->delete($d->path() . '.gz', false, 'f');
-		}
-		if ($ok && in_array('br', $encodings, true) && function_exists('brotli_compress') && !self::atomicWrite($d->path() . '.br', (string) brotli_compress($html, 5))) {
-			self::fs()->delete($d->path() . '.br', false, 'f');
+		// A sibling not written now (turned off, or compression or the write failed) must not survive with the old content.
+		foreach (['gz' => 'gzencode', 'br' => 'brotli_compress'] as $ext => $fn) {
+			$data = $ok && in_array($ext, $encodings, true) && function_exists($fn) ? $fn($html, 'gz' === $ext ? 6 : 5) : false;
+			if ($ok && !(is_string($data) && '' !== $data && self::atomicWrite($d->path() . '.' . $ext, $data)) && is_file($d->path() . '.' . $ext)) {
+				self::fs()->delete($d->path() . '.' . $ext, false, 'f');
+			}
 		}
 		if ($ok && is_file($d->path() . '.lock')) {
 			self::fs()->delete($d->path() . '.lock', false, 'f'); // Rebuilt (Runtime::rebuilding).
@@ -140,7 +140,7 @@ final class FileStore {
 	public static function purgeAll(): void {
 		if (isset($GLOBALS['wpdb'])) {
 			Index::truncate();
-			delete_option('mycache_disk_report'); // Empty now: never "full".
+			delete_option('cacheoosh_disk_report'); // Empty now: never "full".
 		}
 		$pages = self::pages();
 		self::mark(self::root() . '/.purged'); // Before the rename: a render from before this moment, storing into the new pages/, must see this purge. Not again after the delete below, which takes seconds: renders that began meanwhile read the new content.
