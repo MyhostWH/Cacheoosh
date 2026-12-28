@@ -1,0 +1,44 @@
+name: Update WordPress.org readme and images
+
+# Uploads readme.txt (from the wordpress-org branch) and the images in .wordpress-org/ (from main)
+# without a new version. Plugin code on WordPress.org is never changed by this workflow.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wordpress-org-deploy
+  cancel-in-progress: false
+
+jobs:
+  assets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: wordpress-org
+          persist-credentials: false
+
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: _main
+          sparse-checkout: .wordpress-org
+          persist-credentials: false
+
+      - name: Check the build
+        run: |
+          set -euo pipefail
+          test -f cacheoosh.php || { echo "cacheoosh.php missing: not the WordPress.org build"; exit 1; }
+          grep -q "Plugin Name: *Cacheoosh Page Cache" cacheoosh.php || { echo "Wrong plugin header"; exit 1; }
+          test -d _main/.wordpress-org || { echo "No .wordpress-org folder on main"; exit 1; }
+
+      - uses: 10up/action-wordpress-plugin-asset-update@2480306f6f693672726d08b5917ea114cb2825f7 # 2.2.0
+        env:
+          SVN_USERNAME: ${{ secrets.SVN_USERNAME }}
+          SVN_PASSWORD: ${{ secrets.SVN_PASSWORD }}
+          SLUG: cacheoosh
+          ASSETS_DIR: _main/.wordpress-org
+          IGNORE_OTHER_FILES: true
