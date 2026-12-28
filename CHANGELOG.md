@@ -2,6 +2,10 @@
 
 All notable changes to Cacheoosh. Versions follow [semantic versioning](https://semver.org/).
 
+## 0.2.25 - 2026-12-26
+
+- A site that renamed its login cookie now adds the new name under Never cache.
+
 ## 0.2.24 - 2026-12-24
 
 - Updates now refresh the small file WordPress loads before the cache, not only the settings.

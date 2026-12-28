@@ -205,7 +205,7 @@ final class Plugin {
 			'browser_cache' => (bool) $s['browser_cache'],
 			'debug' => (bool) $s['debug'],
 			'refresh_key' => Preload::refreshKey(),
-			'bypass_cookies' => array_values(array_unique((array) apply_filters('cacheoosh_bypass_cookies', array_merge($defaults['bypass_cookies'], $s['bypass_cookies'], self::renamedLogin(defined('LOGGED_IN_COOKIE') ? (string) LOGGED_IN_COOKIE : ''))))),
+			'bypass_cookies' => array_values(array_unique((array) apply_filters('cacheoosh_bypass_cookies', array_merge($defaults['bypass_cookies'], $s['bypass_cookies'])))),
 			'bypass_paths' => $s['bypass_paths'],
 			'include_query' => array_values(array_unique((array) apply_filters('cacheoosh_include_query', array_merge(
 				$s['include_query'],
@@ -220,15 +220,6 @@ final class Plugin {
 			'purge_at' => self::purgeTimes(),
 			'rules_version' => 5, // Bump when RulesBuilder output changes: the config hash then rewrites rules on existing sites.
 		]);
-	}
-
-	/**
-	 * The name (never the value) of the login cookie, only on sites that renamed it: the usual name is covered by its
-	 * prefix in Runtime::defaults(). Without it, signed-in users there would get the visitors' pages.
-	 * @return list<string>
-	 */
-	public static function renamedLogin(string $name): array {
-		return '' === $name || str_starts_with($name, 'wordpress_logged_in_') ? [] : [$name];
 	}
 
 	/**

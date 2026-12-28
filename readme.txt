@@ -4,7 +4,7 @@ Tags: cache, page cache, performance, speed, optimization
 Requires at least: 5.9
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 0.2.24
+Stable tag: 0.2.25
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -98,7 +98,7 @@ No. Two page caches on one site cause stale or broken pages, so Cacheoosh will n
 
 = Are logged-in users cached? =
 
-No. Logged-in users always get a fresh page, so admins and members never see someone else's view.
+No. Logged-in users always get a fresh page, so admins and members never see someone else's view. If your site renamed its login cookie, add the new name in Cacheoosh under Never cache → "Visitors who have a cookie starting with".
 
 = Is it safe for WooCommerce? =
 

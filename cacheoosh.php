@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Cacheoosh Page Cache
  * Description:       Fast page cache that serves pages without loading WordPress. Off by default, fully reversible.
- * Version:           0.2.24
+ * Version:           0.2.25
  * Requires at least: 5.9
  * Requires PHP:      8.1
  * Author:            MyHost
@@ -14,7 +14,7 @@ declare(strict_types=1);
 
 defined('ABSPATH') || exit;
 
-const CACHEOOSH_VERSION = '0.2.24';
+const CACHEOOSH_VERSION = '0.2.25';
 const CACHEOOSH_FILE = __FILE__;
 define('CACHEOOSH_DIR', plugin_dir_path(__FILE__));
 
