@@ -1,0 +1,58 @@
+name: Deploy to WordPress.org
+
+# Uploads the wordpress-org branch (the Cacheoosh build) to plugins.svn.wordpress.org/cacheoosh.
+# Started by hand only: Actions > Deploy to WordPress.org > Run workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run: build and check, but do not upload'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wordpress-org-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: wordpress-org
+          persist-credentials: false
+
+      - name: Check the build and read its version
+        id: version
+        run: |
+          set -euo pipefail
+          test -f cacheoosh.php || { echo "cacheoosh.php missing: not the WordPress.org build"; exit 1; }
+          grep -q "Plugin Name: *Cacheoosh Page Cache" cacheoosh.php || { echo "Wrong plugin header"; exit 1; }
+          version=$(sed -n 's/^ \* Version: *//p' cacheoosh.php | tr -d '\r')
+          stable=$(sed -n 's/^Stable tag: *//p' readme.txt | tr -d '\r')
+          [ -n "$version" ] && [ "$version" = "$stable" ] || { echo "Version '$version' and Stable tag '$stable' differ"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Collect the plugin files
+        run: |
+          set -euo pipefail
+          mkdir build
+          for f in cacheoosh.php uninstall.php readme.txt LICENSE CHANGELOG.md src dropins assets languages; do
+            if [ -e "$f" ]; then cp -r "$f" build/; fi
+          done
+          find build -name '.*' -print -exec rm -rf {} +
+
+      - uses: 10up/action-wordpress-plugin-deploy@54bd289b8525fd23a5c365ec369185f2966529c2 # 2.3.0
+        with:
+          dry-run: ${{ inputs.dry_run }}
+        env:
+          SVN_USERNAME: ${{ secrets.SVN_USERNAME }}
+          SVN_PASSWORD: ${{ secrets.SVN_PASSWORD }}
+          SLUG: cacheoosh
+          VERSION: ${{ steps.version.outputs.version }}
+          BUILD_DIR: build
+          ASSETS_DIR: .wordpress-org
