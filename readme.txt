@@ -68,10 +68,8 @@ Clear out old revisions, drafts, spam, trash, expired transients and old WooComm
 = 🛠️ For developers =
 
 * WP-CLI: `wp cacheoosh status`, `purge`, `preload`, `enable`, `disable`, `gc`, `db`.
-* `cacheoosh_purge_all()` or `do_action( 'cacheoosh_purge_all' )` empties the whole cache.
-* The `cacheoosh_purge_at` filter empties the cache at set times; the `cacheoosh_preload_paused` filter pauses preload.
 * A response header shows whether each page was a cache hit, a miss or bypassed, and why.
-* More filters and details are in the FAQ.
+* A public API lets other plugins empty the cache or pause preload: see "Can another plugin empty the cache or pause preload?" in the FAQ.
 
 == Installation ==
 
