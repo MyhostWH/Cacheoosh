@@ -137,6 +137,14 @@ The setup and status checks request pages of your own site (a loopback request) 
 
 The admin pages use the Rubik font by The Rubik Project Authors, licensed under the SIL Open Font License 1.1 (assets/admin/fonts/OFL.txt).
 
+== Screenshots ==
+
+1. Dashboard: cache status, disk use, preload and one-click speed options.
+2. Cache: pick TURBO, FAST or OFF, see disk usage and cache behaviour.
+3. Optimize: every option is off by default and explained in plain words.
+4. Preload: the queue and how pages are fetched again after an edit or purge.
+5. Database: cleanup counts with the items that are always kept.
+
 == Changelog ==
 
 See CHANGELOG.md in the plugin folder.
