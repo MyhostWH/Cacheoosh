@@ -12,69 +12,66 @@ Fast page cache that serves pages without loading WordPress. One-click setup, an
 
 == Description ==
 
-Cacheoosh saves each page of your site as a static file and sends that file to the next visitor, without running WordPress. Pages load faster, your server does far less work, and traffic spikes stop slowing the site down.
+⚡ **Make your WordPress site fast in one click.**
 
-It is built to be safe on real sites: a short setup checks your server and turns the cache on with one click, a self-test confirms caching works before visitors get cached pages, and the right pages refresh by themselves when you edit content.
+Cacheoosh saves each page as a ready-made copy and hands it to your next visitor in a blink. Your pages load faster, your server relaxes, and traffic spikes stop hurting. No setup headaches, no account, and nothing left behind if you ever remove it. 🙌
 
-= Why Cacheoosh =
+= ✨ Why you'll love it =
 
-* **One-click setup.** Activating the plugin changes nothing on its own. The setup opens, checks your server, and turns on the cache with the level you pick: Safe (page cache only), Recommended (plus safe speed settings) or Manual. A self-test loads your own site and rolls back if caching does not work.
-* **Fully reversible.** Turning it off or deleting the plugin removes its cache, its server rules, the `WP_CACHE` line and its settings. Nothing is left behind.
-* **Fresh content without thinking about it.** Editing a post refreshes that post and every page that shows it: home, archives, categories, tags, authors, and pages with latest-posts or recent-comments lists.
-* **Never shows one visitor's data to another.** Pages made for logged-in users, carts, checkouts, account pages and password-protected posts are never saved. Pages with form tokens are saved for a shorter time, so the tokens stay valid.
-* **Light.** One small settings option, no external service, no tracking, no account.
+* 🚀 **One-click setup.** A short wizard checks your server, turns the cache on and tests it for you. If anything looks wrong, it rolls back by itself.
+* 🔄 **Always fresh.** Edit a post and Cacheoosh refreshes that post plus every page that shows it: home, categories, tags and archives.
+* 🔒 **Safe for every visitor.** Logged-in users, carts, checkouts and private pages are never cached, so nobody sees someone else's data.
+* 🧹 **Leaves no trace.** Turn it off or delete it and every file, rule and setting goes with it.
+* 🪶 **Light.** No external service, no tracking, no sign-up.
 
-= Page cache =
+= 🏎️ Page cache =
 
-* **TURBO mode** on Apache and LiteSpeed: cached pages are sent straight by the web server, without starting PHP.
-* **FAST mode** everywhere else (including nginx): a tiny PHP file sends the cached page before WordPress loads.
-* Pre-compressed gzip and Brotli copies, sent to browsers that accept them.
-* Separate cache for mobile visitors (optional), for themes that print different HTML on phones.
-* Tracking parameters (utm_*, fbclid, gclid and more) share the normal cached page.
-* Cache lifetime, size and file limits, with automatic cleanup of old pages every hour.
-* Exclude pages by path or by cookie.
+* **TURBO mode** on Apache and LiteSpeed: pages are sent straight by the web server, without starting PHP.
+* **FAST mode** everywhere else, nginx included: pages are sent before WordPress even loads.
+* Pre-compressed gzip and Brotli copies.
+* Optional separate cache for phones.
+* Links with tracking tags (utm_*, fbclid, gclid and more) share the normal cached page.
+* Automatic cleanup of old pages, plus limits on cache lifetime and size.
+* Exclude any page by address or cookie.
 
-= Preload =
+= 🔥 Preload =
 
-* Warms the home page, its links and the pages visitors open, so the next visitor gets a cached page.
-* Re-renders popular pages before they expire.
-* Paced to a rate you choose, so it never overloads the server.
+* Warms your home page, its links and popular pages, so even the first visitor gets a fast page.
+* Refreshes popular pages before they expire.
+* Runs at a pace you choose, so your server never gets overloaded.
 
-= Optimizations (all optional) =
+= 🎯 Speed tweaks (all optional) =
 
-The Recommended setup level turns on the ones that are safe for most sites: defer scripts, lazy-load images, image sizes, main image preload, local Google Fonts, font-display swap and browser caching. Everything else stays off until you turn it on.
+Pick the **Recommended** level in setup and the tweaks that are safe for most sites are turned on for you. Everything else stays off until you want it.
 
 * Minify CSS and JavaScript.
-* Defer or delay scripts until the first interaction, with exclusions.
-* Preload the main image (LCP), lazy-load images and iframes, add missing image sizes.
-* YouTube preview images instead of the full player until a visitor clicks play.
-* Delay background videos until the first interaction.
-* Host Google Fonts on your own site, font-display swap, font preload.
-* Speculative loading: prefetch the next page on hover.
-* Browser caching headers for static files.
-* Remove bloat: emoji, embeds, Dashicons for visitors, XML-RPC, jQuery Migrate, head clutter, WooCommerce assets on non-shop pages.
+* Defer or delay scripts until the first interaction.
+* Lazy-load images and iframes, preload the main image, add missing image sizes.
+* Light YouTube previews that load the player only on click.
+* Host Google Fonts on your own site.
+* Prefetch the next page when a visitor hovers a link.
+* Browser caching for static files.
+* Remove bloat: emoji, embeds, XML-RPC, jQuery Migrate, WooCommerce scripts on non-shop pages and more.
 * Control the Heartbeat API and the number of post revisions.
 
-= Database cleanup =
+= 🗄️ Database cleanup =
 
-Remove revisions, auto-drafts, trashed posts, spam and trashed comments, expired transients and old WooCommerce sessions, in small batches, with a reminder to back up first.
+Clear out old revisions, drafts, spam, trash, expired transients and old WooCommerce sessions in small, safe batches. Cacheoosh reminds you to back up first.
 
-= Works with =
+= 🤝 Works with =
 
-* **WooCommerce:** cart, checkout and account pages are never cached; shoppers with a cart get cached pages without saving theirs; stock changes and scheduled sales refresh product pages; shop filters and sorting can be cached safely.
-* **Multilingual and currency plugins:** WPML, Polylang, TranslatePress, Weglot, WOOCS, CURCY, Aelia, YITH and WCML. Each language and currency gets its own cached copy.
-* **Page builders:** Elementor, Bricks, Beaver Builder, Kadence Blocks, Spectra and GenerateBlocks. Changing global colors, fonts, headers or templates refreshes the cache.
-* **CDNs and proxies** such as Cloudflare.
+* 🛒 **WooCommerce:** cart, checkout and account pages are never cached; stock changes and sales refresh product pages.
+* 🌍 **Multilingual and currency plugins:** WPML, Polylang, TranslatePress, Weglot, WOOCS, CURCY, Aelia, YITH and WCML. Each language and currency gets its own copy.
+* 🎨 **Page builders:** Elementor, Bricks, Beaver Builder, Kadence Blocks, Spectra and GenerateBlocks. Changing global styles or templates refreshes the cache.
+* ☁️ **CDNs** such as Cloudflare.
 
-= For developers =
+= 🛠️ For developers =
 
 * WP-CLI: `wp cacheoosh status`, `purge`, `preload`, `enable`, `disable`, `gc`, `db`.
-* Filters to add safe nonce patterns, change purge limits and skip storing a page.
-* Public API for other plugins (stable across versions):
-  * `cacheoosh_purge_all()` or `do_action( 'cacheoosh_purge_all' )` empties the whole cache at once.
-  * The `cacheoosh_purge_at` filter returns Unix times when the whole cache must be emptied, for example a site that closes on a schedule. Return fixed times; new ones take effect after the next admin page load or WP-Cron run. After each time, the first visit that reaches WordPress empties the cache, with no wait for WP-Cron. In TURBO mode pages are served without PHP, so use a server cron job there.
-  * Return true from the `cacheoosh_preload_paused` filter to pause preload, for example while the site is closed.
+* `cacheoosh_purge_all()` or `do_action( 'cacheoosh_purge_all' )` empties the whole cache.
+* The `cacheoosh_purge_at` filter empties the cache at set times; the `cacheoosh_preload_paused` filter pauses preload.
 * A response header shows whether each page was a cache hit, a miss or bypassed, and why.
+* More filters and details are in the FAQ.
 
 == Installation ==
 
@@ -119,6 +116,10 @@ Not yet. Cacheoosh supports single sites only.
 = Does it send any data outside my site? =
 
 Not unless you turn on one of two optional features. "Host Google Fonts on this site" makes your server ask Google for the fonts your site already uses, so Google sees your server's IP address and the font names. "YouTube preview images" makes visitors' browsers load video thumbnails from Google, so Google sees their IP address. The Recommended setup level turns on the first one. See External services below.
+
+= Can another plugin empty the cache or pause preload? =
+
+Yes. Call `cacheoosh_purge_all()` or `do_action( 'cacheoosh_purge_all' )` to empty the whole cache. To empty it on a schedule, for example a site that closes at set times, return fixed Unix times from the `cacheoosh_purge_at` filter; new times take effect after the next admin page load or WP-Cron run. After each time, the first visit that reaches WordPress empties the cache, with no wait for WP-Cron. In TURBO mode pages are served without PHP, so use a server cron job there. Return true from the `cacheoosh_preload_paused` filter to pause preload. Other filters add safe nonce patterns, change purge limits and skip storing a page.
 
 = How do I remove it completely? =
 
